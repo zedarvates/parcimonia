@@ -8,7 +8,7 @@ prototype. The second is an **implemented map** of what actually exists under
 
 ## Target architecture
 
-Tiberium is an orchestration and economic-routing layer, not a replacement foundation model.
+Parcimonia is an orchestration and economic-routing layer, not a replacement foundation model.
 
 ```text
 User / Application
@@ -17,7 +17,7 @@ Agent / Planner / LLM
         |
         v
 +------------------------+
-|      Tiberium Core     |
+|     Parcimonia Core    |
 |------------------------|
 | Task normalizer        |
 | Capability discovery   |
@@ -51,9 +51,9 @@ router may skip layers.
 
 Shadow mode: V0 proposes an alternative route beside the baseline and does not
 silently replace it. Botte Secrète remains the broader agent/tool orchestration
-system (CapabilityAtlas exposes capabilities; Tiberium chooses economical
+system (CapabilityAtlas exposes capabilities; Parcimonia chooses economical
 combinations and evidence-aware escalation). ShardJEPA is a predictive
-capability whose use, confidence threshold and escalation Tiberium decides.
+capability whose use, confidence threshold and escalation Parcimonia decides.
 
 ### Safety properties (target)
 
