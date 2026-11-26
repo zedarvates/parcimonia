@@ -11,3 +11,5 @@ Les rapports fournis restent non attestés. Ne jamais exécuter une route sur la
 Un verrou lourd inconnu bloque toute proposition lourde. Le plugin ne réserve pas Odin et n'autorise aucune commande externe.
 Pour des documents déjà fournis, utiliser parcimonia_local_context : références, hashes et omissions, sans texte persisté. Les scores sont lexicaux.
 Pour éviter de transmettre tout le corpus à l'agent, préférer botte_local_sources lorsque l'hôte a explicitement configuré son alias de projet.
+Pour vérifier une action liée à une reconnexion, utiliser parcimonia_local_reconnect avec les pièces client et serveur du même essai. Conserver les résultats inconnus si le relevé ne couvre pas l'action.
+Pour comparer des séquences déclarées vers le même objectif, utiliser parcimonia_local_sequential_plans. Préserver les limites dures, les axes de comparaison et les préférences du demandeur.

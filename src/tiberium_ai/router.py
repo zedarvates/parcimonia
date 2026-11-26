@@ -1,22 +1,13 @@
 from __future__ import annotations
-from math import isfinite
 from typing import TYPE_CHECKING, Sequence
 
 from .contracts import Task, CandidateRoute, Decision
+from .resources import is_nonnegative_number
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .registry import RouteRegistry
 
 POLICY_VERSION = "shadow-routing/1"
-
-
-def is_nonnegative_number(value: object) -> bool:
-    # bool is an int subclass, but is not a confidence or cost estimate.
-    return (
-        type(value) in (int, float)
-        and value >= 0
-        and (isinstance(value, int) or isfinite(value))
-    )
 
 
 class ShadowRouter:

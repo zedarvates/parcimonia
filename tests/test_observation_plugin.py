@@ -29,7 +29,7 @@ def fixture_request():
                         "estimated_latency_ms": None}]}
 
 
-def exchange(calls, cwd):
+def exchange(calls, cwd, *, tool="parcimonia_local_observations"):
     messages = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-11-25", "capabilities": {},
@@ -38,7 +38,7 @@ def exchange(calls, cwd):
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
     ]
     messages.extend({"jsonrpc": "2.0", "id": index, "method": "tools/call",
-                     "params": {"name": "parcimonia_local_observations", "arguments": args}}
+                     "params": {"name": tool, "arguments": args}}
                     for index, args in enumerate(calls, 3))
     completed = subprocess.run(
         [sys.executable, "-I", "-B", str(PLUGIN / "server.py")], cwd=cwd,
@@ -58,11 +58,12 @@ def test_packaged_transport_discovers_and_reviews_current_stale_and_failed_repor
     failed["observations"].append({**failed["observations"][0], "id": "failure",
                                    "observed_at": time.time() - 1, "outcome": "fail"})
     replies = exchange([{"request": value} for value in (current, stale, failed)], tmp_path)
-    assert replies[0]["result"]["serverInfo"]["version"] == "0.4.3"
+    assert replies[0]["result"]["serverInfo"]["version"] == "0.4.5"
     tools = {tool["name"]: tool for tool in replies[1]["result"]["tools"]}
     assert set(tools) == {"parcimonia_local_plan", "parcimonia_local_hardware",
                           "parcimonia_local_context", "parcimonia_local_observations",
-                          "parcimonia_local_screenshot_progress"}
+                          "parcimonia_local_screenshot_progress",
+                          "parcimonia_local_reconnect", "parcimonia_local_sequential_plans"}
     schema = tools["parcimonia_local_observations"]["inputSchema"]
     assert schema["required"] == ["request"]
     assert schema["additionalProperties"] is False
@@ -101,14 +102,71 @@ def test_packaged_tool_preserves_negative_evidence_and_survives_invalid_calls(tm
 
 
 def test_observation_code_and_package_inventory_match():
-    source = ROOT / "src" / "tiberium_ai" / "observation_review.py"
-    vendored = PLUGIN / "_vendor" / "observation_review.py"
-    assert source.read_bytes() == vendored.read_bytes()
     sources = json.loads((PLUGIN / "SOURCES.json").read_text())
-    assert sources["_vendor/observation_review.py"]["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    for name in ("observation_review.py", "reconnection_review.py", "resources.py", "sequential_plans.py"):
+        source = ROOT / "src" / "tiberium_ai" / name
+        vendor_path = "_vendor/" + name
+        assert source.read_bytes() == (PLUGIN / vendor_path).read_bytes()
+        assert sources[vendor_path]["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
     inventory = json.loads((PLUGIN / "FILES.json").read_text())["files"]
     for name, digest in inventory.items():
         assert hashlib.sha256((PLUGIN / name).read_bytes()).hexdigest() == digest, name
     actual = {str(path.relative_to(PLUGIN)).replace("\\", "/") for path in PLUGIN.rglob("*")
               if path.is_file() and "__pycache__" not in path.parts}
     assert actual == set(inventory) | {"FILES.json"}
+
+
+def test_packaged_reconnect_tracks_phases_and_never_promotes_incomplete_reports(tmp_path):
+    client = {"run_id": "test", "revision_sha256": "a" * 64, "source_sha256": "b" * 64,
+              "interrupted": True, "rejoined": True}
+    server = {"run_id": "test", "revision_sha256": "c" * 64, "source_sha256": "d" * 64,
+              "action_id": "operation", "complete": True, "application_ids": ["application", "application"]}
+    action = {"id": "operation", "effect": True}
+    first = {"run_id": "test", "action_id": "operation", "client": {**client, "first_action": action},
+             "server": server}
+    recovered = {**first, "client": {**client, "reconciled_action": action}, "action_phase": "before_interruption"}
+    incomplete = {**first, "server": {**server, "complete": False}}
+    duplicate = {**first, "server": {**server, "application_ids": ["application", "another"]}}
+    invalid = {**first, "server": {**server, "run_id": "another-run"}}
+    replies = exchange([{"request": row} for row in (first, incomplete, duplicate, invalid, recovered)],
+                       tmp_path, tool="parcimonia_local_reconnect")
+    tool = next(tool for tool in replies[1]["result"]["tools"] if tool["name"] == "parcimonia_local_reconnect")
+    assert tool["annotations"]["readOnlyHint"] is True
+    assert len(tool["inputSchema"]["properties"]["request"]["oneOf"]) == 2
+    assert replies[5]["result"]["isError"] is True
+    reports = [replies[i]["result"]["structuredContent"] for i in (2, 3, 4, 6)]
+    assert [report["status"] for report in reports] == ["observed_once", "unknown", "failure", "observed_once"]
+    assert reports[-1]["action_phase"] == "before_interruption"
+    assert all(report["auto_act_allowed"] is False and
+               report["evidence_trust"] == "host_reported_not_independently_attested" for report in reports)
+
+
+def test_packaged_sequential_plans_reject_invalid_units_and_preserve_tradeoffs(tmp_path):
+    resources = {"tokens": None, "vram_mb": None, "energy_joules": None}
+
+    def alternative(name, ready, time_ms, tokens):
+        return {"id": name, "steps": [{
+            "id": "restore", "after": [], "requires": {"ready": ready},
+            "effects": {"restored": True}, "duration": {"amount": time_ms, "unit": "ms"},
+            "resources": {**resources, "tokens": tokens},
+        }]}
+
+    request = {"schema": "parcimonia.sequential-plans/v1", "task_id": "restore",
+               "initial": {"ready": True}, "goal": {"restored": True},
+               "limits": {**resources, "duration": None},
+               "compare_on": ["latency_ms", "tokens"], "preferences": [],
+               "alternatives": [alternative("blocked", False, 1, 1),
+                                alternative("quick", True, 20, 30),
+                                alternative("low-token", True, 40, 15)]}
+    invalid = deepcopy(request)
+    invalid["alternatives"][0]["steps"][0]["duration"]["unit"] = "hours"
+    name = "parcimonia_local_sequential_plans"
+    replies = exchange([{"request": invalid}, {"request": request}], tmp_path, tool=name)
+    tool = next(tool for tool in replies[1]["result"]["tools"] if tool["name"] == name)
+    assert tool["annotations"]["readOnlyHint"] is True
+    assert replies[2]["result"]["isError"] is True
+    report = replies[3]["result"]["structuredContent"]
+    assert report["alternatives"][0]["status"] == "blocked"
+    assert report["front"] == ["low-token", "quick"]
+    assert report["auto_act_allowed"] is False
+    assert report["evidence_trust"] == "host_reported_not_independently_attested"

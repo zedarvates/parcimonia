@@ -9,6 +9,9 @@ from _vendor.mcp_runtime import Server, ToolInputError, main, object_args
 from _vendor.context_selection import ContextSelector, DocumentHashMismatch
 from _vendor.scoring_decisions import decide as screenshot_decide
 from _vendor.observation_review import review_observations
+from _vendor.reconnection_review import review_reconnection
+from _vendor.resources import DIMENSIONS
+from _vendor.sequential_plans import SCHEMA as SEQUENTIAL_SCHEMA, review_sequential_plans
 
 SELECTOR = ContextSelector()
 
@@ -35,6 +38,18 @@ def context(args):
 def observations(args):
     object_args(args, ("request",))
     return review_observations(args["request"])
+
+
+def reconnect(args):
+    object_args(args, ("request",))
+    return {**review_reconnection(args["request"]),
+            "evidence_trust": "host_reported_not_independently_attested"}
+
+
+def sequential_plans(args):
+    object_args(args, ("request",))
+    return {**review_sequential_plans(args["request"]),
+            "evidence_trust": "host_reported_not_independently_attested"}
 
 
 def screenshot_progress(args):
@@ -91,6 +106,55 @@ OBSERVATION_REQUEST = obj({
         "id": TEXT, "requirement_ids": {"type": "array", "minItems": 1,
             "maxItems": 64, "uniqueItems": True, "items": TEXT},
         "estimated_latency_ms": NULL_NUMBER})}})
+NULL_LABEL = {"type": ["string", "null"], "minLength": 1, "maxLength": 128}
+NULL_BOOL = {"type": ["boolean", "null"]}
+RECONNECT_ORIGIN = {"run_id": TEXT, "revision_sha256": SHA, "source_sha256": SHA}
+RECONNECT_ACTION = {"anyOf": [obj({"id": TEXT, "effect": NULL_BOOL}), {"type": "null"}]}
+RECONNECT_SERVER = obj({
+    **RECONNECT_ORIGIN, "action_id": NULL_LABEL, "complete": {"type": "boolean"},
+    "application_ids": {"type": "array", "maxItems": 256, "items": TEXT},
+})
+
+
+def reconnection_request(phase, action_key, optional=()):
+    return obj({
+        "run_id": TEXT, "action_id": NULL_LABEL, "action_phase": {"enum": [phase]},
+        "client": obj({**RECONNECT_ORIGIN, "interrupted": NULL_BOOL, "rejoined": NULL_BOOL,
+                       action_key: RECONNECT_ACTION}),
+        "server": RECONNECT_SERVER,
+    }, optional)
+
+
+RECONNECT_REQUEST = {"oneOf": [
+    reconnection_request("after_rejoin", "first_action", ("action_phase",)),
+    reconnection_request("before_interruption", "reconciled_action"),
+]}
+PLAN_QUANTITY = {"type": ["integer", "null"], "minimum": 0, "maximum": 10**12}
+PLAN_DURATION = {"anyOf": [
+    obj({"amount": {"type": "integer", "minimum": 0, "maximum": 10**12},
+         "unit": {"enum": ["ms", "s", "min"]}}),
+    {"type": "null"},
+]}
+PLAN_RESOURCES = {key: PLAN_QUANTITY for key in DIMENSIONS if key != "latency_ms"}
+PLAN_CONDITIONS = {"type": "object", "maxProperties": 128, "propertyNames": TEXT,
+                   "additionalProperties": {"type": "boolean"}}
+PLAN_STEP = obj({
+    "id": TEXT, "after": {"type": "array", "maxItems": 64, "uniqueItems": True, "items": TEXT},
+    "requires": PLAN_CONDITIONS, "effects": PLAN_CONDITIONS,
+    "duration": PLAN_DURATION, "resources": obj(PLAN_RESOURCES),
+})
+PLAN_AXIS = {"type": "array", "maxItems": len(DIMENSIONS), "uniqueItems": True,
+             "items": {"enum": list(DIMENSIONS)}}
+SEQUENTIAL_REQUEST = obj({
+    "schema": {"enum": [SEQUENTIAL_SCHEMA]}, "task_id": TEXT,
+    "initial": {**PLAN_CONDITIONS, "additionalProperties": NULL_BOOL},
+    "goal": {**PLAN_CONDITIONS, "minProperties": 1},
+    "limits": obj({**PLAN_RESOURCES, "duration": PLAN_DURATION}),
+    "compare_on": {**PLAN_AXIS, "minItems": 1}, "preferences": PLAN_AXIS,
+    "alternatives": {"type": "array", "minItems": 1, "maxItems": 32, "items": obj({
+        "id": TEXT, "steps": {"type": "array", "minItems": 1, "maxItems": 64, "items": PLAN_STEP},
+    })},
+})
 TOOLS = [
     {"name": "parcimonia_local_plan", "title": "Proposer une route de calcul",
      "description": "Comparer au plus 32 routes avec ressources fraîches et mesures liées au matériel et à la charge. Inclut démarrage, qualité et réserves. Rapports fournis non attestés ; proposition seulement, aucune exécution.",
@@ -133,6 +197,14 @@ TOOLS = [
      "description": "Comparer des observations fournies aux exigences exactes d'une tâche : dates, versions, empreintes et identité du vérificateur. Signaler manques, péremptions, contradictions et échecs récents ; proposer une observation suivante par couverture et latence déclarée. Rapports hôte non attestés, aucune action autorisée ou exécutée.",
      "inputSchema": obj({"request": OBSERVATION_REQUEST}),
      "annotations": {**ANNOTATIONS, "idempotentHint": False}},
+    {"name": "parcimonia_local_reconnect", "title": "Vérifier une action liée à une reconnexion",
+     "description": "Rapprocher l'effet client et les applications serveur pour le même essai et la même action. "
+                    "Distinguer première action après retour et action réconciliée. Rapports fournis non attestés.",
+     "inputSchema": obj({"request": RECONNECT_REQUEST}), "annotations": ANNOTATIONS},
+    {"name": "parcimonia_local_sequential_plans", "title": "Comparer des plans séquentiels",
+     "description": "Vérifier l'ordre des étapes, l'objectif et les limites dures avant de comparer "
+                    "temps, tokens, pic VRAM ou énergie selon les axes et préférences fournis.",
+     "inputSchema": obj({"request": SEQUENTIAL_REQUEST}), "annotations": ANNOTATIONS},
 ]
 
 if __name__ == "__main__":
@@ -140,4 +212,6 @@ if __name__ == "__main__":
         "parcimonia_local_plan": plan, "parcimonia_local_hardware": hardware,
         "parcimonia_local_context": context,
         "parcimonia_local_observations": observations,
-        "parcimonia_local_screenshot_progress": screenshot_progress}, version="0.4.3")))
+        "parcimonia_local_screenshot_progress": screenshot_progress,
+        "parcimonia_local_reconnect": reconnect,
+        "parcimonia_local_sequential_plans": sequential_plans}, version="0.4.5")))

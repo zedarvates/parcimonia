@@ -8,13 +8,21 @@ trade-off stays visible instead of being averaged away.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from typing import Any, Mapping
-
-from .router import is_nonnegative_number
 
 __all__ = ["DIMENSIONS", "ResourceVector", "pareto_front"]
 
 DIMENSIONS = ("tokens", "latency_ms", "vram_mb", "energy_joules")
+
+
+def is_nonnegative_number(value: object) -> bool:
+    """Validate a resource or estimate without accepting booleans."""
+    return (
+        type(value) in (int, float)
+        and value >= 0
+        and (isinstance(value, int) or isfinite(value))
+    )
 
 
 @dataclass(frozen=True)

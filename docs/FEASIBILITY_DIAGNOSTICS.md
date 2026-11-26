@@ -76,7 +76,7 @@ sont refusés.
 Une extension inconnue peut être représentée par l'enveloppe `{id, kind,
 source}` ; elle provoque une abstention de faisabilité. Les champs supplémentaires
 d'une contrainte non prise en charge sont refusés plutôt qu'ignorés. Les budgets
-numériques, unités, durées et obligations temporelles restent à développer.
+numériques et les durées se traitent avec le contrat de plans ci-dessous.
 
 La recherche énumère au plus 4 096 affectations (12 variables, borne abaissable).
 Le rapport conserve leur nombre, les contraintes utilisées, les témoins éventuels,
@@ -85,6 +85,43 @@ Il ne trouve pas de noyau minimal de contradiction ou de réparation optimale.
 Des observations peuvent être incompatibles conjointement sans qu'une variable
 soit obligatoire isolément : le blocage reste identifié, sans inventer une pièce
 manquante particulière.
+
+## Comparer des plans séquentiels
+
+```powershell
+python -m tiberium_ai.diagnostics plans alternatives.json
+```
+
+L'API `review_sequential_plans` lit une requête
+`parcimonia.sequential-plans/v1`. Les alternatives proposent des séquences
+pour le même `goal`. La requête fournit aussi `task_id`, `initial` pour
+les conditions observées et `limits` pour les budgets. Les conditions
+sont des objets associant un nom à un booléen. Une valeur `null` ou
+absente dans `initial` signifie que l'état est inconnu.
+
+Chaque alternative contient `id` et `steps`. Une étape contient `id`,
+`after` (liste d'étapes du même plan), `requires`, `effects`, `duration`
+et `resources`. Une dépendance doit être satisfaite par une étape précédente.
+Les effets décrivent le modèle prévu lorsque les préconditions sont satisfaites.
+Une étape inconnue place ses effets possiblement modifiés en état inconnu.
+
+`duration` contient `amount` et `unit` (`ms`, `s` ou `min`). Les
+dimensions `tokens`, `vram_mb` et `energy_joules` figurent dans les ressources
+et dans `limits`, avec `duration` dans les limites. Les quantités sont
+entières. Une limite `null` est sans plafond sur cette dimension. Une
+estimation `null` reste inconnue. Durées, tokens et énergie s'additionnent.
+La VRAM est un pic, puisque le contrat décrit un ordre séquentiel.
+
+`compare_on` choisit les axes du front de Pareto parmi `latency_ms`,
+`tokens`, `vram_mb` et `energy_joules`. Seuls les plans cohérents dont
+les estimations sont connues sur ces axes entrent dans la comparaison.
+`preferences` ordonne les axes souhaités parmi ceux de comparaison. Le
+rapport conserve le front complet et donne l'ordre lexicographique demandé.
+Un plan rapide qui viole une contrainte dure reste bloqué. Une borne partielle
+dépassant un budget suffit à le bloquer, même si une autre mesure manque.
+
+Le rapport est consultatif et porte sur les déclarations du plan. La
+commande retourne 3 lorsque toutes les alternatives restent inconnues.
 
 ## Motifs de stabilité
 
