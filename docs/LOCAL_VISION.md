@@ -96,6 +96,65 @@ model used the images or the right citations. Truncation, unsupported native
 tool calls and transport failures are not successful completions. Outputs are
 proposals for the caller's existing validators, never executed instructions.
 
+## Review a region proposal
+
+`tiberium_ai.vision_region.review_vision_region(request, completion,
+question_id="target", image_index=0)` accepts the original request and the
+worker's completion. Ask for a single JSON object with this shape.
+
+```json
+{
+  "schema": "parcimonia.vision-region/v1",
+  "question_id": "target",
+  "image_index": 0,
+  "presence": "present",
+  "box": [0, 0, 12, 8]
+}
+```
+
+Images use zero-based request order. Boxes are integer pixel coordinates
+`[left, top, right, bottom]`; right and bottom are exclusive. Only an explicit
+`present` can carry a box. Use a null box with `absent` or `uncertain`.
+The reviewer checks the image receipt from the worker against the original
+embedded bytes, including order, dimensions and digest. It also accepts the
+two-message shift from the worker's optional context insertion.
+
+The worker also includes `request_sha256`, computed from the original request
+envelope before context insertion. Both region and decision reviews require it
+to match, so changing the prompt, task or inference settings requires a new
+receipt. An older receipt without this field remains unknown. The worker
+reports added context separately through its existing context receipt.
+
+An in-bounds proposal returns `needs_review`. Absence and uncertainty are
+reported as model claims. A failed completion has no box, and invalid input
+or inconsistent receipts cannot yield a box. Structural checks establish
+neither target detection accuracy nor permission to use the region.
+
+## Review typed vision decisions
+
+`tiberium_ai.vision_decision.review_vision_decisions(request, completion,
+questions=questions, image_index=0)` applies the existing Reflex answer
+validation. Define a list or tuple of 1 to 20 `ReflexQuestion` instances. Give
+the worker the questions and the fingerprint returned by
+`vision_questions_sha256(questions)`. Ask for a single JSON object with the
+following fields.
+
+- `schema` is `parcimonia.vision-decisions/v1`.
+- `image_index` selects the image in request order.
+- `questions_sha256` echoes the fingerprint of the declared questions and
+  criteria in their original order.
+- `answers` is an object keyed by question name. Each answer contains
+  `probabilities`, its value field (`choice`, `score` or `noul`) and optional
+  `confidence`. A yes/no answer uses the `false` and `true` probability keys
+  and matches `noul` to the `true` probability. Use JSON null for `answers`
+  when the model cannot answer the full set.
+
+A complete typed reply yields `needs_review`. A failed completion yields
+`unknown`, and an explicit null answer yields `uncertain`. The returned
+answers are uncalibrated and carry no action authorization. The fingerprint
+checks correspondence with the expected reply shape. Detection performance
+requires evaluation against labelled images.
+
 ## Qualification candidates, not installed models
 
 For the two reported 12 GiB GPUs, first qualify **Qwen3.5-9B in Q4** with a
