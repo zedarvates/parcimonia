@@ -26,6 +26,7 @@ from .knowledge_crosswalk import (
 )
 
 EVENT_SCHEMA = "parcimonia.inception-event/v1"
+EVIDENCE_EVENT_SCHEMA = "parcimonia.inception-event/v2"
 BATCH_SCHEMA = "parcimonia.inception-batch/v1"
 RECEIPT_SCHEMA = "parcimonia.inception-receipt/v1"
 STORE_SCHEMA = "parcimonia.inception-store/v1"
@@ -41,6 +42,10 @@ _BATCH_FIELDS = {"schema", "sender", "receiver", "project", "from_cursor",
                  "to_cursor", "events", "batch_hash"}
 _RECEIPT_FIELDS = {"schema", "sender", "receiver", "project", "from_cursor",
                    "to_cursor", "batch_hash", "status", "conflicts", "receipt_hash"}
+_SOURCE_FIELDS = {"id", "version", "uri", "sha256", "availability"}
+_EVIDENCE_FIELDS = ("input_sha256", "policy", "verifier")
+_ACTION_FIELDS = ("state_before", "state_observed_at", "action", "action_at")
+_UTC_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|\+00:00)")
 
 
 def _canonical(value: Any) -> str:
@@ -99,6 +104,161 @@ def _digest(value: Any) -> None:
         raise ValueError("Expected lowercase SHA-256 digest.")
 
 
+def _validate_source(source: Any) -> None:
+    _shape(source, _SOURCE_FIELDS, "source")
+    for field in ("id", "version", "uri"):
+        _text(source[field], "source." + field, 2048 if field == "uri" else 256)
+    if source["sha256"] is not None:
+        _digest(source["sha256"])
+    _choice(source["availability"], {"available", "unavailable", "unknown"}, "availability")
+
+
+def _source_checks(sources: list[dict[str, Any]], observations: Any) -> list[dict[str, Any]]:
+    if type(observations) is not list or len(observations) > len(sources):
+        raise ValueError("Expected at most one observation per source in this resume snapshot.")
+    pins = {(source["event_id"], source["id"]): source for source in sources}
+    by_key = {}
+    for observation in observations:
+        _shape(observation, _SOURCE_FIELDS | {"event_id"}, "source observation")
+        _identifier(observation["event_id"], "observation.event_id")
+        _validate_source({field: observation[field] for field in _SOURCE_FIELDS})
+        key = observation["event_id"], observation["id"]
+        if key not in pins or key in by_key:
+            raise ValueError("Source observation must target a unique source in this resume snapshot.")
+        by_key[key] = observation
+
+    checks = []
+    for (event_id, ident), pin in pins.items():
+        observed = by_key.get((event_id, ident))
+        if observed is None:
+            status, reasons = "unresolved", ["observation_missing"]
+        elif observed["availability"] != "available":
+            status, reasons = "unresolved", ["source_" + observed["availability"]]
+        else:
+            reasons = [field + "_changed" for field in ("uri", "version") if pin[field] != observed[field]]
+            if pin["sha256"] is not None and observed["sha256"] is not None:
+                if pin["sha256"] != observed["sha256"]:
+                    reasons.append("sha256_changed")
+                status = "changed" if reasons else "matched"
+            else:
+                status = "changed" if reasons else "unresolved"
+                reasons.append("sha256_missing")
+        checks.append({"event_id": event_id, "id": ident, "status": status, "reasons": reasons,
+                       "observation_sha256": _hash(observed) if observed is not None else None})
+    return checks
+
+
+def _validate_evidence(value: Any, *, observation: bool = False) -> None:
+    fields = set(_EVIDENCE_FIELDS) | ({"event_id"} if observation else set())
+    _shape(value, fields, "evidence observation" if observation else "evidence binding")
+    if observation:
+        _identifier(value["event_id"], "observation.event_id")
+    for field in _EVIDENCE_FIELDS:
+        item = value[field]
+        if item is None and observation:
+            continue
+        if field == "input_sha256":
+            _digest(item)
+        else:
+            _shape(item, {"id", "version", "sha256"}, field)
+            _text(item["id"], field + ".id", 256)
+            _text(item["version"], field + ".version", 256)
+            _digest(item["sha256"])
+
+
+def _evidence_checks(outcomes: list[dict[str, Any]], observations: Any) -> list[dict[str, Any]]:
+    if type(observations) is not list or len(observations) > len(outcomes):
+        raise ValueError("Expected at most one evidence observation per outcome in this resume snapshot.")
+    pins = {event["id"]: event["payload"].get("evidence_binding") for event in outcomes}
+    by_id = {}
+    for observed in observations:
+        _validate_evidence(observed, observation=True)
+        ident = observed["event_id"]
+        if ident not in pins or ident in by_id:
+            raise ValueError("Evidence observation must target a unique outcome in this resume snapshot.")
+        by_id[ident] = observed
+
+    checks = []
+    for ident, binding in pins.items():
+        observed = by_id.get(ident)
+        components = {
+            key: ("unresolved" if binding is None or observed is None or observed[key] is None
+                  else "matched" if binding[key] == observed[key] else "changed")
+            for key in _EVIDENCE_FIELDS
+        }
+        states = set(components.values())
+        status = "changed" if "changed" in states else "unresolved" if "unresolved" in states else "matched"
+        reasons = (["binding_missing"] if binding is None else ["observation_missing"] if observed is None
+                   else [key + "_" + state for key, state in components.items() if state != "matched"])
+        checks.append({"event_id": ident, "status": status, "components": components, "reasons": reasons,
+                       "observation_sha256": _hash(observed) if observed is not None else None})
+    return checks
+
+
+def _instant(value: Any) -> datetime:
+    if type(value) is not str or not _UTC_TIME.fullmatch(value):
+        raise ValueError("Transition times must be UTC timestamps with seconds.")
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _validate_transition(value: Any) -> None:
+    _shape(value, {"episode_id", "action_id", "effect", *_ACTION_FIELDS}, "transition")
+    for key in ("episode_id", "action_id"):
+        _identifier(value[key], "transition." + key)
+    for key in ("state_before", "action"):
+        _text(value[key], "transition." + key)
+    action_at = _instant(value["action_at"])
+    if _instant(value["state_observed_at"]) > action_at:
+        raise ValueError("The initial state must be observed before or at the action.")
+    effect = value["effect"]
+    if effect is not None:
+        _shape(effect, {"key", "value", "observed_at"}, "effect")
+        _identifier(effect["key"], "effect.key")
+        _text(effect["value"], "effect.value")
+        if _instant(effect["observed_at"]) < action_at:
+            raise ValueError("An effect observation cannot precede the action.")
+
+
+def _episode_timelines(outcomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    groups = {}
+    for event in outcomes:
+        transition = event["payload"].get("transition")
+        if transition is None:
+            continue
+        key = transition["episode_id"], transition["action_id"]
+        groups.setdefault(key, []).append({"event_id": event["id"], **transition})
+
+    timelines = []
+    for (episode_id, action_id), rows in groups.items():
+        contexts, effects = set(), {}
+        for row in rows:
+            action_at = _instant(row["action_at"])
+            context = (row["state_before"], _instant(row["state_observed_at"]), row["action"], action_at)
+            contexts.add(context)
+            effect = row["effect"]
+            if effect is not None:
+                observed_at = _instant(effect["observed_at"])
+                row["delay_seconds"] = (observed_at - action_at).total_seconds()
+                effects.setdefault((context, effect["key"], observed_at), []).append(row)
+        contradictions = []
+        for (_, key, observed_at), observations in effects.items():
+            if len({row["effect"]["value"] for row in observations}) > 1:
+                contradictions.append({"key": key, "observed_at": observed_at.isoformat(),
+                                       "event_ids": sorted(row["event_id"] for row in observations)})
+        rows.sort(key=lambda row: (
+            _instant(row["effect"]["observed_at"] if row["effect"] is not None else row["action_at"]),
+            row["effect"] is not None, row["event_id"],
+        ))
+        context_conflict = len(contexts) > 1
+        status = "conflict" if context_conflict or contradictions else "observed" if effects else "pending"
+        timelines.append({"episode_id": episode_id, "action_id": action_id, "status": status,
+                          "context_conflict": context_conflict, "contradictions": contradictions,
+                          "observations": rows})
+    return sorted(timelines, key=lambda row: (
+        row["episode_id"], min(_instant(item["action_at"]) for item in row["observations"]), row["action_id"],
+    ))
+
+
 def _check_seal(value: dict[str, Any], field: str, maximum: int) -> None:
     _digest(value[field])
     if len(_canonical(value).encode("utf-8")) > maximum:
@@ -114,7 +274,8 @@ def _now() -> str:
 def validate_event(event: Any) -> None:
     """Validate the closed extension schema; evidence remains caller-declared."""
     _shape(event, _EVENT_FIELDS, "event")
-    if event["schema"] != EVENT_SCHEMA:
+    if (event["schema"] != EVENT_SCHEMA
+            and (event["schema"] != EVIDENCE_EVENT_SCHEMA or event["kind"] != "outcome")):
         raise ValueError("Unsupported event schema.")
     for field in ("id", "node", "record_key"):
         _identifier(event[field], field)
@@ -129,12 +290,7 @@ def validate_event(event: Any) -> None:
     if type(sources) is not list or len(sources) > 16:
         raise ValueError("At most 16 source references are accepted.")
     for source in sources:
-        _shape(source, {"id", "version", "uri", "sha256", "availability"}, "source")
-        for field in ("id", "version", "uri"):
-            _text(source[field], "source." + field, 2048 if field == "uri" else 256)
-        if source["sha256"] is not None:
-            _digest(source["sha256"])
-        _choice(source["availability"], {"available", "unavailable", "unknown"}, "availability")
+        _validate_source(source)
     if len({s["id"] for s in sources}) != len(sources):
         raise ValueError("Source IDs must be unique within an event.")
     payload = event["payload"]
@@ -148,7 +304,16 @@ def validate_event(event: Any) -> None:
             _ids(payload[field], field)
         _texts(payload["open_actions"], "open_actions")
     elif kind == "outcome":
-        _shape(payload, {"summary", "result", "verification", "why", "cause_status"}, "outcome")
+        outcome_fields = {"summary", "result", "verification", "why", "cause_status"}
+        if event["schema"] == EVIDENCE_EVENT_SCHEMA:
+            outcome_fields.add("evidence_binding")
+            if isinstance(payload, dict) and "transition" in payload:
+                outcome_fields.add("transition")
+        _shape(payload, outcome_fields, "outcome")
+        if "evidence_binding" in payload:
+            _validate_evidence(payload["evidence_binding"])
+        if "transition" in payload:
+            _validate_transition(payload["transition"])
         for field in ("summary", "why"):
             _text(payload[field], field)
         _choice(payload["result"], {"success", "failure", "partial", "unknown"}, "result")
@@ -379,7 +544,9 @@ class InceptionStore:
                expected_heads: list[str], sources: list[dict[str, Any]] | None = None,
                event_id: str | None = None, scope: str = "local") -> dict[str, Any]:
         _ids(expected_heads, "expected_heads")
-        event = _seal({"schema": EVENT_SCHEMA, "id": event_id if event_id is not None else str(uuid4()),
+        schema = (EVIDENCE_EVENT_SCHEMA if kind == "outcome" and isinstance(payload, dict)
+                  and "evidence_binding" in payload else EVENT_SCHEMA)
+        event = _seal({"schema": schema, "id": event_id if event_id is not None else str(uuid4()),
                        "project": project, "node": self.node_id, "kind": kind, "record_key": record_key,
                        "parents": sorted(expected_heads), "scope": scope, "created_at": _now(),
                        "sources": sources if sources is not None else [], "payload": payload}, "event_hash")
@@ -449,7 +616,9 @@ class InceptionStore:
                 "identity_conflicts": identity_conflicts, "identity_conflicts_omitted": max(0, collisions - len(identity_conflicts)),
                 "transport": "explicit_exchange", "connectivity": "not_observed"}
 
-    def resume(self, project: str, record_key: str = "main") -> dict[str, Any]:
+    def resume(self, project: str, record_key: str = "main", *,
+               source_observations: list[dict[str, Any]] | None = None,
+               evidence_observations: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         _identifier(record_key, "record_key")
         with self._connection() as connection:
             events = self._events(connection, project)
@@ -474,16 +643,26 @@ class InceptionStore:
                         if identifier not in heads.get((kind, event["record_key"]), []):
                             stale.append(identifier)
         sources = [{"event_id": e["id"], **s} for e in candidates + decisions + outcomes for s in e["sources"]]
+        checks = None if source_observations is None else _source_checks(sources, source_observations)
+        evidence = None if evidence_observations is None else _evidence_checks(outcomes, evidence_observations)
         conflicts = self._record_conflicts(events)
+        source_review = (any(s["availability"] != "available" for s in sources) if checks is None
+                         else any(check["status"] != "matched" for check in checks))
+        evidence_review = any(check["status"] != "matched" for check in evidence or ())
+        timelines = _episode_timelines(outcomes)
+        timeline_review = any(timeline["status"] != "observed" for timeline in timelines)
         needs_review = bool(conflicts or collision_count or missing or stale
-                            or any(s["availability"] != "available" for s in sources))
+                            or source_review or evidence_review or timeline_review)
         status = "needs_review" if needs_review else "ready" if checkpoint else "empty"
         return {"schema": "parcimonia.inception-resume/v1", "project": project,
                 "status": status, "checkpoint": checkpoint, "checkpoint_candidates": candidates,
                 "decisions": decisions, "outcomes": outcomes, "missing_references": missing,
                 "superseded_references": stale, "record_conflicts": conflicts, "collision_count": collision_count,
                 "sources": sources, "revalidation_required": True,
-                "execution_performed": False, "sync": sync}
+                "execution_performed": False, "sync": sync,
+                **({} if checks is None else {"source_checks": checks}),
+                **({} if evidence is None else {"evidence_checks": evidence}),
+                **({"episode_timelines": timelines} if timelines else {})}
 
     def export_batch(self, project: str, peer_id: str, limit: int = 128) -> dict[str, Any]:
         _text(project, "project", 256)

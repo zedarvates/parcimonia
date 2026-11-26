@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 import io
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -84,6 +85,71 @@ class TestInceptionCli(unittest.TestCase):
         return self.success("heads", "--db", db, "--project", "fixture",
                             "--kind", kind, "--record", record)
 
+    def test_advise_is_explicit_and_needs_no_database(self):
+        catalog = {"river": {"aliases": ["Atlas Rivière"], "terms": ["bassin", "écluse"]}}
+        request = self.json_file("advice.json", {"query": "Relire Atlas Riviere", "catalog": catalog})
+        destination = self.root / "result.json"
+        advice = self.success("advise", "--input", request, "--out", destination)
+        self.assertEqual(advice["id"], "river")
+        self.assertFalse(advice["auto_act_allowed"])
+        self.assertEqual(json.loads(destination.read_text(encoding="utf-8")), advice)
+        request = self.json_file("ambiguous.json", {"query": "Poursuivre", "catalog": catalog})
+        self.assertEqual(self.success("advise", "--input", request)["status"], "abstain")
+        text = "Dernier essai de débordement du déversoir."
+        request = self.json_file("review.json", {
+            "query": "Rejouer le déversoir", "catalog": catalog,
+            "review_documents": [{"id": "river", "path": "river.md", "text": text,
+                                  "content_sha256": sha256(text.encode("utf-8")).hexdigest()}],
+        })
+        review = self.success("advise", "--input", request)
+        self.assertIsNone(review["id"])
+        self.assertEqual(review["review"]["sources"][0]["id"], "river")
+        malformed = self.run_cli("advise", "--input", self.empty_heads)
+        self.assertEqual(malformed.returncode, 2)
+        self.assertFalse(json.loads(malformed.stderr)["operation_completed"])
+        self.assertFalse(list(self.root.glob("*.sqlite")))
+
+    def test_review_reply_reports_literal_source_without_opening_a_database(self):
+        text = "Le déversoir amont est calibré."
+        request = self.json_file("review-reply.json", {
+            "query": "Rejouer la mesure du déversoir",
+            "catalog": {"river": {"aliases": ["Atlas Rivière"], "terms": []}},
+            "review_documents": [{"id": "river", "path": "river.md", "text": text,
+                                  "content_sha256": sha256(text.encode("utf-8")).hexdigest()}],
+            "reply": {"id": "river", "quote": "déversoir amont", "missing": None},
+        })
+        result = self.success("review-reply", "--input", request)
+        self.assertEqual(result["status"], "needs_review")
+        self.assertFalse(result["auto_act_allowed"])
+        source = result["source"]
+        self.assertEqual(text[source["start"]:source["end"]], "déversoir amont")
+        self.assertFalse(list(self.root.glob("*.sqlite")))
+
+    def test_review_passages_returns_the_verbatim_excerpt(self):
+        text = "Inspection terminée. Débit du déversoir stable."
+        request = self.json_file("passages.json", {
+            "query": "Rejouer la mesure du déversoir",
+            "catalog": {"river": {"aliases": ["Atlas Rivière"], "terms": []}},
+            "review_documents": [{"id": "river", "path": "river.md", "text": text,
+                                  "content_sha256": sha256(text.encode("utf-8")).hexdigest()}],
+        })
+        result = self.success("review-passages", "--input", request)
+        self.assertEqual(result["status"], "needs_review")
+        self.assertEqual(result["passages"][0]["text"], "Débit du déversoir stable.")
+
+    def test_review_reconnect_without_action_stays_unknown(self):
+        request = self.json_file("reconnect.json", {
+            "run_id": "run-1", "action_id": None,
+            "client": {"run_id": "run-1", "revision_sha256": "a" * 64, "source_sha256": "b" * 64,
+                       "interrupted": True, "rejoined": True, "first_action": None},
+            "server": {"run_id": "run-1", "revision_sha256": "c" * 64, "source_sha256": "d" * 64,
+                       "action_id": None, "complete": False, "application_ids": []},
+        })
+        result = self.success("review-reconnect", "--input", request)
+        self.assertEqual(result["status"], "unknown")
+        self.assertEqual(result["server_application"], "unknown")
+        self.assertFalse(list(self.root.glob("*.sqlite")))
+
     def test_checkpoint_resume_and_identical_retry_work_across_processes(self):
         db = self.initial()
         event, payload = self.checkpoint(db, scope="local")
@@ -100,6 +166,51 @@ class TestInceptionCli(unittest.TestCase):
         self.assertEqual(self.heads(db, "checkpoint", "main"), [event["id"]])
         self.assertEqual(self.success("resume", "--db", db),
                          self.success("projects", "--db", db))
+
+    def test_resume_checks_source_observations_from_a_file(self):
+        db = self.initial()
+        payload = self.json_file("snapshot.json", {
+            "goal": "Retester", "state": "Essai en cours", "next_action": "Lire le rapport",
+            "acceptance": "Consigner", "decision_ids": [], "outcome_ids": [], "open_actions": [],
+        })
+        source = {"id": "rapport", "version": "v1", "uri": "fixture:report",
+                  "sha256": "a" * 64, "availability": "available"}
+        sources = self.json_file("sources.json", [source])
+        self.success("checkpoint", "--db", db, "--project", "fixture", "--input", payload,
+                     "--expected-heads", self.empty_heads, "--sources", sources, "--event-id", "checkpoint-1")
+        observed = self.json_file("observations.json", [{**source, "event_id": "checkpoint-1", "sha256": "b" * 64}])
+        report = self.success("resume", "--db", db, "--project", "fixture", "--source-observations", observed)
+        self.assertEqual(report["status"], "needs_review")
+        self.assertEqual(report["source_checks"][0]["reasons"], ["sha256_changed"])
+        self.assertEqual(self.run_cli("resume", "--db", db, "--source-observations", observed).returncode, 2)
+
+    def test_resume_checks_evidence_observations_from_a_file(self):
+        db = self.initial()
+        binding = {"input_sha256": "a" * 64,
+                   "policy": {"id": "relay", "version": "v1", "sha256": "b" * 64},
+                   "verifier": {"id": "report", "version": "v1", "sha256": "c" * 64}}
+        attempt = self.json_file("bound.json", {
+            "summary": "Essai", "result": "partial", "verification": "declared",
+            "why": "Vérifier le résultat", "cause_status": "unknown", "evidence_binding": binding,
+            "transition": {"episode_id": "test", "action_id": "measure", "state_before": "waiting",
+                           "state_observed_at": "2026-11-26T10:00:00Z", "action": "Measure",
+                           "action_at": "2026-11-26T10:00:01Z",
+                           "effect": {"key": "reading", "value": "stable", "observed_at": "2026-11-26T10:00:04Z"}},
+        })
+        self.success("append", "--db", db, "--project", "fixture", "--kind", "outcome", "--record", "trial",
+                     "--input", attempt, "--expected-heads", self.empty_heads, "--event-id", "trial-1")
+        payload = self.json_file("checkpoint.json", {
+            "goal": "Retester", "state": "Essai en cours", "next_action": "Lire le rapport",
+            "acceptance": "Consigner", "decision_ids": [], "outcome_ids": ["trial-1"], "open_actions": [],
+        })
+        self.success("checkpoint", "--db", db, "--project", "fixture", "--input", payload,
+                     "--expected-heads", self.empty_heads)
+        observed = self.json_file("evidence.json", [{"event_id": "trial-1", **binding, "input_sha256": "d" * 64}])
+        report = self.success("resume", "--db", db, "--project", "fixture", "--evidence-observations", observed)
+        self.assertEqual(report["status"], "needs_review")
+        self.assertEqual(report["evidence_checks"][0]["reasons"], ["input_sha256_changed"])
+        self.assertEqual(report["episode_timelines"][0]["observations"][0]["delay_seconds"], 3)
+        self.assertEqual(self.run_cli("resume", "--db", db, "--evidence-observations", observed).returncode, 2)
 
     def test_stale_heads_do_not_append_or_write_output(self):
         db = self.initial()

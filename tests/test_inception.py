@@ -23,6 +23,12 @@ def source(availability="available"):
             "sha256": "a" * 64, "availability": availability}
 
 
+def binding():
+    return {"input_sha256": "a" * 64,
+            "policy": {"id": "policy", "version": "v1", "sha256": "b" * 64},
+            "verifier": {"id": "verifier", "version": "v1", "sha256": "c" * 64}}
+
+
 class InceptionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -72,6 +78,163 @@ class InceptionTests(unittest.TestCase):
         self.exchange(self.local, self.cloud, "cloud-fixture")
         self.assertEqual(self.cloud.resume("demo")["checkpoint"]["id"], next_event["id"])
         self.assertEqual(self.local.status("demo")["event_count"], 2)
+
+    def test_resume_flags_only_the_changed_source_observation(self):
+        event = self.cloud.append("demo", "outcome", "attempt-1", {
+            "summary": "Observed result", "result": "success", "verification": "declared",
+            "why": "Cause still unknown", "cause_status": "unknown",
+        }, expected_heads=[], sources=[source()], scope="shared")
+        payload = checkpoint()
+        payload["outcome_ids"] = [event["id"]]
+        saved = self.append(self.cloud, payload, sources=[source()])
+        pinned = [{**source(), "event_id": saved["id"]}, {**source(), "event_id": event["id"]}]
+        self.exchange(self.cloud, self.local, "local-fixture")
+        previous = self.cloud.resume("demo")
+        self.assertNotIn("source_checks", previous)
+        self.assertEqual(self.cloud.resume("demo", source_observations=pinned)["status"], "ready")
+        for field, value in (("version", "revision-2"), ("uri", "fixture:other"), ("sha256", "b" * 64)):
+            with self.subTest(field=field):
+                changed = [pinned[0], {**pinned[1], field: value}]
+                report = self.cloud.resume("demo", source_observations=changed)
+                checks = {row["event_id"]: row for row in report["source_checks"]}
+                self.assertEqual(report["status"], "needs_review")
+                self.assertEqual(checks[saved["id"]]["status"], "matched")
+                self.assertEqual(checks[event["id"]]["reasons"], [field + "_changed"])
+                self.assertEqual(checks[event["id"]]["status"], "changed")
+                self.assertTrue(report["revalidation_required"])
+                self.assertEqual(report["outcomes"], previous["outcomes"])
+                self.assertEqual(self.local.resume("demo", source_observations=changed)["source_checks"],
+                                 report["source_checks"])
+        self.assertEqual(self.cloud.resume("demo"), previous)
+
+    def test_resume_rejects_unpinned_or_incomplete_source_observations(self):
+        pinned = source()
+        second = {**pinned, "id": "second", "sha256": None}
+        saved = self.append(self.cloud, sources=[pinned, second])
+        checked = self.cloud.resume("demo", source_observations=[
+            {**second, "event_id": saved["id"], "sha256": "a" * 64},
+        ])
+        self.assertEqual(checked["status"], "needs_review")
+        self.assertEqual([row["reasons"] for row in checked["source_checks"]],
+                         [["observation_missing"], ["sha256_missing"]])
+        unavailable = self.cloud.resume("demo", source_observations=[
+            {**pinned, "event_id": saved["id"], "availability": "unavailable"},
+        ])
+        self.assertEqual(unavailable["source_checks"][0]["reasons"], ["source_unavailable"])
+        duplicate = {**pinned, "event_id": saved["id"]}
+        for observations in ([duplicate, duplicate], [{**duplicate, "event_id": "wrong"}]):
+            with self.assertRaisesRegex(ValueError, "unique source"):
+                self.cloud.resume("demo", source_observations=observations)
+
+    def test_evidence_changes_are_attributed_on_both_replicas(self):
+        payload = {"summary": "Observed trial", "result": "partial", "verification": "declared",
+                   "why": "Effect pending", "cause_status": "hypothesis", "evidence_binding": binding()}
+        outcomes = [
+            self.cloud.append("demo", "outcome", label, payload, expected_heads=[],
+                              event_id=label, sources=[source()], scope="shared")
+            for label in ("trial-a", "trial-b")
+        ]
+        self.assertEqual([event["schema"] for event in outcomes], ["parcimonia.inception-event/v2"] * 2)
+        saved = self.append(self.cloud, {**checkpoint(), "outcome_ids": ["trial-a", "trial-b"]})
+        self.assertEqual(saved["schema"], "parcimonia.inception-event/v1")
+        self.exchange(self.cloud, self.local, "local-fixture")
+        observations = [{"event_id": event["id"], **binding()} for event in outcomes]
+        pins = [{"event_id": event["id"], **source()} for event in outcomes]
+        for store in (self.cloud, self.local):
+            baseline = store.resume("demo", evidence_observations=observations, source_observations=pins)
+            self.assertEqual(baseline["status"], "ready")
+            for component, change in (
+                ("input_sha256", "d" * 64),
+                ("policy", {**binding()["policy"], "version": "v2"}),
+                ("verifier", {**binding()["verifier"], "sha256": "e" * 64}),
+            ):
+                with self.subTest(component=component):
+                    changed = store.resume("demo", source_observations=pins,
+                                           evidence_observations=[{**observations[0], component: change}, observations[1]])
+                    first, second = changed["evidence_checks"]
+                    self.assertEqual(changed["status"], "needs_review")
+                    self.assertEqual(first["event_id"], "trial-a")
+                    self.assertEqual(first["components"][component], "changed")
+                    self.assertEqual(first["reasons"], [component + "_changed"])
+                    self.assertEqual(second["status"], "matched")
+                    self.assertEqual(changed["source_checks"], baseline["source_checks"])
+                    self.assertEqual(changed["outcomes"], outcomes)
+            self.assertEqual(store.resume("demo", evidence_observations=observations,
+                                          source_observations=pins), baseline)
+
+    def test_evidence_mode_reports_missing_pins_and_rejects_unrelated_observations(self):
+        payload = {"summary": "Observed trial", "result": "unknown", "verification": "declared",
+                   "why": "Unresolved", "cause_status": "unknown"}
+        self.cloud.append("demo", "outcome", "legacy", payload, expected_heads=[], event_id="legacy")
+        self.cloud.append("demo", "outcome", "versioned", {**payload, "evidence_binding": binding()},
+                          expected_heads=[], event_id="versioned")
+        self.append(self.cloud, {**checkpoint(), "outcome_ids": ["legacy", "versioned"]}, scope="local")
+        self.assertNotIn("evidence_checks", self.cloud.resume("demo"))
+        observation = {"event_id": "versioned", **binding(), "verifier": None}
+        report = self.cloud.resume("demo", evidence_observations=[observation])
+        self.assertEqual(report["status"], "needs_review")
+        self.assertEqual([row["reasons"] for row in report["evidence_checks"]],
+                         [["binding_missing"], ["verifier_unresolved"]])
+        self.assertEqual([row["reasons"] for row in self.cloud.resume("demo", evidence_observations=[])["evidence_checks"]],
+                         [["binding_missing"], ["observation_missing"]])
+        for invalid in ([observation, observation], [{**observation, "event_id": "unrelated"}]):
+            with self.assertRaisesRegex(ValueError, "unique outcome"):
+                self.cloud.resume("demo", evidence_observations=invalid)
+
+    def test_episode_retains_pending_delayed_and_contradictory_effects(self):
+        transition = {"episode_id": "check-a", "action_id": "start", "state_before": "stopped",
+                      "state_observed_at": "2026-11-26T10:00:00Z", "action": "Start trial",
+                      "action_at": "2026-11-26T10:00:30Z"}
+        payload = {"summary": "Trial", "result": "partial", "verification": "declared", "why": "Observed",
+                   "cause_status": "hypothesis", "evidence_binding": binding()}
+
+        def declare(ident, effect):
+            self.cloud.append("demo", "outcome", ident, {**payload, "transition": {**transition, "effect": effect}},
+                              expected_heads=[], scope="shared", event_id=ident)
+
+        declare("pending", None)
+        first = self.append(self.cloud, {**checkpoint(), "outcome_ids": ["pending"]})
+        pending = self.cloud.resume("demo")
+        self.assertEqual(pending["episode_timelines"][0]["status"], "pending")
+        self.assertEqual(pending["status"], "needs_review")
+
+        delayed = {"key": "service", "value": "started", "observed_at": "2026-11-26T10:02:00Z"}
+        declare("later", delayed)
+        second = self.append(self.cloud, {**checkpoint(), "outcome_ids": ["later", "pending"]},
+                             expected_heads=[first["id"]])
+        observed = self.cloud.resume("demo")
+        timeline, = observed["episode_timelines"]
+        self.assertEqual(observed["status"], "ready")
+        self.assertEqual([row["event_id"] for row in timeline["observations"]], ["pending", "later"])
+        self.assertEqual(timeline["observations"][1]["delay_seconds"], 90)
+        self.assertEqual(timeline["status"], "observed")
+
+        declare("opposite", {**delayed, "value": "stopped", "observed_at": "2026-11-26T10:02:00+00:00"})
+        declare("later-still", {**delayed, "value": "stopped", "observed_at": "2026-11-26T10:03:00Z"})
+        self.append(self.cloud, {**checkpoint(), "outcome_ids": ["later", "opposite", "pending", "later-still"]},
+                    expected_heads=[second["id"]])
+        report = self.cloud.resume("demo")
+        conflict, = report["episode_timelines"]
+        self.assertEqual(report["status"], "needs_review")
+        self.assertEqual(conflict["status"], "conflict")
+        self.assertEqual(conflict["contradictions"], [
+            {"key": "service", "observed_at": "2026-11-26T10:02:00+00:00", "event_ids": ["later", "opposite"]},
+        ])
+        self.assertEqual(len(conflict["observations"]), 4)
+        self.assertTrue(all(event["payload"]["cause_status"] == "hypothesis" for event in report["outcomes"]))
+        self.exchange(self.cloud, self.local, "local-fixture")
+        self.assertEqual(self.local.resume("demo")["episode_timelines"], report["episode_timelines"])
+
+    def test_episode_rejects_observations_earlier_than_the_action(self):
+        payload = {"summary": "Trial", "result": "unknown", "verification": "declared", "why": "Pending",
+                   "cause_status": "unknown", "evidence_binding": binding(), "transition": {
+                       "episode_id": "check", "action_id": "start", "state_before": "stopped",
+                       "state_observed_at": "2026-11-26T10:00:00Z", "action": "Start trial",
+                       "action_at": "2026-11-26T10:02:00Z", "effect": {
+                           "key": "service", "value": "started", "observed_at": "2026-11-26T10:01:00Z"}}}
+        with self.assertRaisesRegex(ValueError, "cannot precede the action"):
+            self.cloud.append("demo", "outcome", "trial", payload, expected_heads=[])
+        self.assertEqual(self.cloud.status("demo")["event_count"], 0)
 
     def test_concurrent_decisions_survive_and_require_explicit_resolution(self):
         payload = {"summary": "Choose approach A", "rationale": "Initial experiment",

@@ -67,3 +67,43 @@ latency savings are established.
 Tests cover malformed confidence/cost values, threshold boundaries, zero and
 unknown costs, reordered candidates, ambiguous IDs, unsupported requirements,
 abstention and preservation of inputs. They run without model or API access.
+
+## Discussion suggestions
+
+`tiberium_ai.discussion_routing.advise_discussion(query, catalog)` provides a
+local lexical suggestion for a discussion. The caller supplies the eligible
+discussion IDs with curated aliases and technical terms, for example:
+
+```python
+from tiberium_ai.discussion_routing import advise_discussion
+
+catalog = {
+    "river": {"aliases": ["Atlas Rivière"], "terms": ["bassin", "écluse"]},
+    "forest": {"aliases": ["ForgeBois"], "terms": ["semis", "canopée"]},
+}
+decision = advise_discussion("Rejouer le bassin et l'écluse", catalog)
+assert decision["id"] == "river"
+```
+
+A complete alias or two distinct technical terms unique to a discussion in
+the supplied catalog qualify it. Matching ignores case and accents. The result
+includes the qualifying matches and abstains when none or several qualify.
+Use distinctive aliases and avoid conversational words in the catalog. The
+caller controls eligibility and catalog freshness. Evidence entirely or partly
+inside paired quotes, Markdown blockquotes or fenced code needs corroboration
+outside those passages. Common French and
+English expressions such as « ne transmets rien » and “do not forward” also
+lead to abstention when they occur outside quotes in a matched request. The
+guard covers a limited vocabulary. The host still interprets the request
+before any relay. The result always carries `auto_act_allowed=False`.
+
+After an abstention due to insufficient evidence, the caller can supply
+`review_documents` to request up to three lexical source references for the
+supervisor. Each document supplies `id`, `path`, `text` and
+`content_sha256`. Its ID must appear in the eligible catalog. The selector
+validates the document hash and returns an ID, relative reference path, hash
+and lexical score. It ranks the unquoted request text. The score is a
+ranking value, and the result remains an abstention with `id=null`.
+Explicit refusals, competing matches and matches dependent on quotations
+suppress source ranking. The caller retains responsibility for the date,
+eligibility and provenance of supplied documents.
