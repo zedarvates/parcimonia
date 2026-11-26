@@ -45,13 +45,13 @@ def _text(value: Any, label: str) -> None:
         raise ValueError(f"{label} must be valid UTF-8.") from exc
 
 
-def _identity(path: Path, deadline: float) -> str:
+def _identity(path: Path, deadline: float, *, max_bytes: int = MAX_EXECUTABLE_BYTES) -> str:
     """Observe a bounded regular executable, checking detectable changes."""
     if time.monotonic() >= deadline:
         raise TimeoutError("deadline_exceeded")
     with path.open("rb") as stream:
         before = os.fstat(stream.fileno())
-        if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_EXECUTABLE_BYTES:
+        if not stat.S_ISREG(before.st_mode) or before.st_size > max_bytes:
             raise _IdentityError("executable_identity_unavailable")
         digest = hashlib.sha256()
         count = 0
@@ -62,7 +62,7 @@ def _identity(path: Path, deadline: float) -> str:
             if not chunk:
                 break
             count += len(chunk)
-            if count > MAX_EXECUTABLE_BYTES:
+            if count > max_bytes:
                 raise _IdentityError("executable_identity_unavailable")
             digest.update(chunk)
         after = os.fstat(stream.fileno())
