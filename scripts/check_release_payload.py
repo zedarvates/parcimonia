@@ -20,7 +20,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM_SKIPS = {"Host has no FIFO support", "FIFO creation unavailable", "POSIX process-group cleanup",
-                   "Native NTFS junction check requires Windows"}
+                   "Native NTFS junction check requires Windows",
+                   "Windows permissions use caller ACLs",
+                   "Source-checkout launcher"}
 
 
 def verify(directory: Path):
