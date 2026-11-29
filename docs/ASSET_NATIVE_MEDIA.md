@@ -164,6 +164,32 @@ PYTHONPATH=src python examples/native_media_demo.py --kind video-mp4
 PYTHONPATH=src python -m pytest -q
 ```
 
+Les démonstrations acceptent aussi `--ffprobe` et `--ffmpeg` pour sélectionner
+des exécutables déjà installés, sans modifier `PATH`. Par exemple sous Windows :
+
+```powershell
+$env:PYTHONPATH = 'C:\TiberiumAI;C:\TiberiumAI\src'
+python examples/native_media_demo.py --kind video-mp4 --ffprobe 'C:\Program Files\Shotcut\ffprobe.exe' --ffmpeg 'C:\Program Files\Shotcut\ffmpeg.exe'
+```
+
+Ces chemins illustrent une installation locale constatée ; ils ne constituent
+pas une dépendance du projet. Choisir les chemins appropriés à sa machine.
+Les deux chemins sont validés avant tout lancement. Un choix explicite en échec
+n'est pas remplacé par une recherche implicite. Sans ces options, la découverte
+historique dans `PATH` est conservée. WAV ne lance jamais `ffmpeg`.
+
+Les API de démonstration correspondantes sont
+`run_demo(kind, ffprobe_executable=None, ffmpeg_executable=None)` et
+`generate_mp4_fixture(kind, executable=None)` ; les choix d'exécutables sont
+des arguments nommés. Les limites de la sonde, l'observation de son identité
+avant/après et les contrôles de version restent ceux du contrat ci-dessus.
+L'encodeur des fixtures n'acquiert pas les garanties d'identité de la sonde.
+
+Pour la suite de tests existante, qui conserve sa découverte via `PATH`, choisir
+un environnement **de processus** où les deux outils compatibles sont résolus
+en premier, puis lancer pytest depuis la racine du dépôt. Ne pas remplacer les
+binaires globaux ni augmenter une limite pour contourner une incompatibilité.
+
 Les fixtures sont fabriquées pour la vérification. WAV est produit avec la
 bibliothèque standard ; les deux MP4 sont générés par un `ffmpeg` déjà installé,
 avec un appel borné et un répertoire temporaire. Cette génération appartient à

@@ -22,6 +22,7 @@ import wave
 
 from tiberium_ai.asset_catalog import search_asset_reports
 from tiberium_ai.asset_inspection import inspect_asset
+from tiberium_ai.asset_text_extract import _text
 from tiberium_ai.native_process import run_bounded
 
 
@@ -66,7 +67,7 @@ def _read_fixture(path: Path) -> bytes:
     return payload
 
 
-def generate_mp4_fixture(kind: str) -> tuple[bytes | None, dict]:
+def generate_mp4_fixture(kind: str, *, executable: str | None = None) -> tuple[bytes | None, dict]:
     """Encode one authored fixture privately and return bounded call metadata.
 
     This ffmpeg invocation belongs to the demonstration, not the inspection or
@@ -74,13 +75,15 @@ def generate_mp4_fixture(kind: str) -> tuple[bytes | None, dict]:
     """
     if type(kind) is not str or kind not in {"audio-mp4", "video-mp4"}:
         raise ValueError("MP4 fixture kind must be audio-mp4 or video-mp4.")
+    if executable is not None:
+        _text(executable, "ffmpeg executable")
     generation = {
         "status": "unavailable", "backend": "ffmpeg", "executable": None,
         "kind": kind, "reason_codes": [], "native_calls": [], "diagnostic": None,
         "max_fixture_bytes": MAX_FIXTURE_BYTES,
         "timeout_s": GENERATION_TIMEOUT_SECONDS,
     }
-    selected = shutil.which("ffmpeg")
+    selected = executable if executable is not None else shutil.which("ffmpeg")
     if selected is None:
         generation["reason_codes"] = ["ffmpeg_not_found"]
         return None, generation
@@ -139,15 +142,23 @@ def generate_mp4_fixture(kind: str) -> tuple[bytes | None, dict]:
         return None, generation
 
 
-def run_demo(kind: str) -> dict:
+def run_demo(
+    kind: str, *, ffprobe_executable: str | None = None,
+    ffmpeg_executable: str | None = None,
+) -> dict:
     """Probe an authored complete fixture and retain proposed stream tags."""
     if type(kind) is not str or kind not in KINDS:
         raise ValueError("kind must be wav, audio-mp4 or video-mp4.")
+    # Validate both explicit choices before generating media or starting a probe.
+    for label, value in (("ffprobe executable", ffprobe_executable),
+                         ("ffmpeg executable", ffmpeg_executable)):
+        if value is not None:
+            _text(value, label)
     generation = None
     if kind == "wav":
         data = wav_fixture()
     else:
-        data, generation = generate_mp4_fixture(kind)
+        data, generation = generate_mp4_fixture(kind, executable=ffmpeg_executable)
     result = {
         "data_origin": "authored_fixture", "generation": generation,
         "observation": None, "enriched": None, "search": None,
@@ -162,7 +173,7 @@ def run_demo(kind: str) -> dict:
         "source_id": f"fixture:media:{kind}", "revision": "authored-v1",
     }
     inspection = inspect_asset(data, **identity)
-    observation = probe_asset_media(data, **identity)
+    observation = probe_asset_media(data, **identity, executable=ffprobe_executable)
     result["observation"] = observation
     if observation["status"] == "completed":
         enriched = enrich_asset_with_media(inspection, observation)
@@ -172,10 +183,17 @@ def run_demo(kind: str) -> dict:
     return result
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kind", required=True, choices=KINDS)
-    result = run_demo(parser.parse_args().kind)
+    parser.add_argument("--ffprobe", help="explicit installed ffprobe; no fallback on failure")
+    parser.add_argument("--ffmpeg", help="explicit installed fixture encoder (MP4 only)")
+    args = parser.parse_args(argv)
+    try:
+        result = run_demo(args.kind, ffprobe_executable=args.ffprobe,
+                          ffmpeg_executable=args.ffmpeg)
+    except ValueError as exc:
+        parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=True, sort_keys=True, allow_nan=False))
     return 0 if result["observation"] is not None and result["observation"]["status"] == "completed" else 3
 

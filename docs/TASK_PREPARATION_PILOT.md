@@ -9,6 +9,10 @@ contexte pour l'étape suivante, voir [utilité et continuité](FILE_USEFULNESS_
 Ces observations sont les indicateurs prioritaires ; les millisecondes du
 préparateur restent secondaires.
 
+Pour chercher les sources en dehors de cet inventaire, voir la
+[recherche de preuves dans tout le dépôt](REPOSITORY_EVIDENCE.md).
+Elle sépare code, tests et documentation et signale les lacunes détectées.
+
 ## Utilisation immédiate
 
 Depuis `C:\TiberiumAI` :

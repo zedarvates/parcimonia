@@ -1,0 +1,12 @@
+{
+  "name": "parcimonia-cloud",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "validate": "node scripts/validate-artifact.mjs",
+    "test": "node --test tests/cloud.test.mjs",
+    "dev": "node scripts/preview.mjs"
+  }
+}

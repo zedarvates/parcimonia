@@ -22,6 +22,13 @@ Model identity and quantization are execution evidence.
 ## MCP / CLI
 Expose MCP servers and CLI commands as typed capabilities when possible.
 
+An explicit [offline MCP catalogue import](MCP_CATALOG.md) now converts bounded
+`tools/list` result captures into existing execution profiles. Descriptors and
+annotations remain untrusted; effects, locality and availability stay unknown
+until separately qualified. Import does not connect to or invoke a server.
+See the [current development axes](AXES_ET_LIENS_2026-11-02.md) for proposed links
+to telemetry, context evidence and local providers.
+
 ## Multi-machine execution
 Future route costs may include GPU availability, model residency, transfer overhead, machine health, queue latency and privacy locality.
 

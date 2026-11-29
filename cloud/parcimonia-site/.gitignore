@@ -1,0 +1,9 @@
+dist/
+site.tar.gz
+node_modules/
+.sites-runtime/
+.env
+.env.*
+*.log
+*.zip
+__pycache__/

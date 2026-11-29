@@ -23,6 +23,30 @@ Le conseiller accepte aussi la tâche log_compact avec les mêmes gates de preuv
 
 La sélection de contexte prend des documents fournis ; elle ne lit aucun chemin.
 
+## Diagnostics des appels
+
+Un refus conserve `isError=true` et fournit un code stable dans le texte. Les
+protocoles 2025-06-18 et 2025-11-25 reçoivent aussi un objet
+`parcimonia.mcp-tool-error/v1` dans `structuredContent`.
+
+| Code | Statut | Action proposée |
+| --- | --- | --- |
+| `document_hash_mismatch` | `invalid_input` | Relire le document et recalculer le SHA-256 des octets réellement fournis |
+| `invalid_arguments` | `invalid_input` | Vérifier le schéma et les contraintes des arguments |
+| `local_resource_unavailable` | `unavailable` | Vérifier l'accès et la disponibilité de la ressource locale |
+| `tool_execution_failed` | `failed` | Examiner l'implémentation de l'outil |
+
+Les erreurs d'accès système ne sont pas assimilées à un manque de RAM ou de GPU.
+Les messages sont fixes et ne renvoient aucun texte de document, chemin privé,
+contenu d'exception ou stack trace. `retryable=false` évite une relance aveugle ;
+une correction des entrées peut précéder un nouvel appel explicite.
+Le refus d'une empreinte incorrecte demeure obligatoire, même après un cache hit.
+
+Le transport vendored comporte une adaptation locale de ces diagnostics.
+`SOURCES.json` conserve l'empreinte du snapshot amont dans `upstream_sha256`,
+décrit `local_modifications` et donne le hash adapté dans `sha256` ; `FILES.json`
+inventorie les octets actuels. Cela ne prouve pas l'installation de ce candidat.
+
 Les observations de capacité concernent uniquement l'hôte du processus et le
 volume du plugin. GPU NVIDIA optionnel via nvidia-smi en lecture seule ; son
 absence laisse la capacité GPU inconnue. L'absence de mesure ne vaut pas zéro.

@@ -31,6 +31,10 @@ def test_load_refuses_before_loading_runtime():
         JeffBackend.load(revision=SHA, runtime_revision=RUNTIME)
     with pytest.raises(ValueError, match="CPU"):
         JeffBackend.load(revision=SHA, runtime_revision=RUNTIME, allow_load=True, device="cuda")
+    for size in (0, 9, True):
+        with pytest.raises(ValueError, match="question_batch_size"):
+            JeffBackend.load(revision=SHA, runtime_revision=RUNTIME, allow_load=True,
+                             question_batch_size=size)
 
 
 def test_sdk_provenance_checked_before_import(monkeypatch):
@@ -41,7 +45,8 @@ def test_sdk_provenance_checked_before_import(monkeypatch):
         JeffBackend.load(revision=SHA, runtime_revision=RUNTIME, allow_load=True)
 
 
-def test_offline_pin_and_preparation_limit(monkeypatch, tmp_path):
+@pytest.mark.parametrize(("options", "group_sizes"), [({}, [1, 1, 1]), ({"question_batch_size": 2}, [2, 1])])
+def test_offline_pin_and_batched_preparation(monkeypatch, tmp_path, options, group_sizes):
     import tiberium_ai.jeff_backend as bridge
     from contextlib import nullcontext
     seen = []
@@ -54,6 +59,8 @@ def test_offline_pin_and_preparation_limit(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(snapshot_download=snapshot))
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(inference_mode=nullcontext))
     class Values:
+        def __init__(self, values):
+            self.values = values
         def __truediv__(self, other):
             return self
         def softmax(self, *args):
@@ -61,29 +68,37 @@ def test_offline_pin_and_preparation_limit(monkeypatch, tmp_path):
         def cpu(self):
             return self
         def tolist(self):
-            return [[.1, .9]]
+            return self.values
     class Model:
         temperature = 1
         device_name = "cpu"
         def eval(self):
             pass
         def prepare(self, rows, *, max_length):
-            assert len(rows) == 1
-            seen.append({"max_length": max_length})
-            return SimpleNamespace(counts=[2], input_tokens=10)
+            assert all(row["state"] == "test" for row in rows)
+            seen.append({"max_length": max_length, "size": len(rows)})
+            values = {"browser?": [.1, .9], "upload?": [.8, .2], "read?": [.3, .7]}
+            return SimpleNamespace(counts=[2] * len(rows), input_tokens=10 * len(rows),
+                                   values=[values[row["question"]["instructions"]] for row in rows])
         def __call__(self, batch):
-            return Values()
+            return Values(batch.values)
     monkeypatch.setitem(sys.modules, "jeff", SimpleNamespace())
     monkeypatch.setitem(sys.modules, "jeff.models", SimpleNamespace(load_decision_model=lambda **k: Model()))
     monkeypatch.setitem(sys.modules, "jeff.model", SimpleNamespace(answer=lambda q, p: {"type": "noul", "noul": p[1]}))
-    b = JeffBackend.load(revision=SHA, runtime_revision=RUNTIME, allow_load=True)
-    result = b.evaluate("test", [ReflexQuestion("browser", ReflexKind.NOUL, "browser?")])
-    assert result["browser"]["noul"] == .9
+    b = JeffBackend.load(revision=SHA, runtime_revision=RUNTIME, allow_load=True, **options)
+    result = b.evaluate("test", [ReflexQuestion(name, ReflexKind.NOUL, f"{name}?")
+                                 for name in ("browser", "upload", "read")])
+    assert {name: row["noul"] for name, row in result.items()} == {"browser": .9, "upload": .2, "read": .7}
     assert seen[0]["local_files_only"] is True and seen[0]["revision"] == SHA
     assert "model.safetensors" in seen[0]["allow_patterns"]
-    assert seen[1]["max_length"] == 8192
-    assert b.last_usage["question_batch_size"] == 1
+    assert seen[1:] == [{"max_length": 8192, "size": size} for size in group_sizes]
+    assert b.last_usage == {"input_tokens": 30, "output_tokens": 0,
+                            "question_batch_size": group_sizes[0], "forward_passes": len(group_sizes)}
     assert b.runtime_revision == RUNTIME
+    if options:
+        assert b.backend_version.endswith("|question_batch_size=2")
+    else:
+        assert "question_batch_size=" not in b.backend_version
 
 
 def test_neural_arms_must_run_in_separate_processes():

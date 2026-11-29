@@ -5,8 +5,9 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _vendor.compute_advisor import advise, TASKS
 from _vendor.hardware import observe
-from _vendor.mcp_runtime import Server, main, object_args
-from _vendor.context_selection import ContextSelector
+from _vendor.mcp_runtime import Server, ToolInputError, main, object_args
+from _vendor.context_selection import ContextSelector, DocumentHashMismatch
+from _vendor.scoring_decisions import decide as screenshot_decide
 from _vendor.observation_review import review_observations
 
 SELECTOR = ContextSelector()
@@ -24,13 +25,28 @@ def hardware(args):
 
 def context(args):
     object_args(args, ("query", "documents"), ("top_k", "max_selected_bytes"))
-    return SELECTOR.select(args["query"], args["documents"], top_k=args.get("top_k", 5),
-                          max_selected_bytes=args.get("max_selected_bytes", 524288))
+    try:
+        return SELECTOR.select(args["query"], args["documents"], top_k=args.get("top_k", 5),
+                              max_selected_bytes=args.get("max_selected_bytes", 524288))
+    except DocumentHashMismatch as exc:
+        raise ToolInputError("document_hash_mismatch") from exc
 
 
 def observations(args):
     object_args(args, ("request",))
     return review_observations(args["request"])
+
+
+def screenshot_progress(args):
+    object_args(args, ("contract", "current"), ("previous", "iteration", "max_iterations", "independent_review", "previous_independent_review", "require_independent_review"))
+    decision = screenshot_decide(contract=args["contract"], current=args["current"],
+        previous=args.get("previous"), iteration=args.get("iteration", 1),
+        max_iterations=args.get("max_iterations", 4), independent_review=args.get("independent_review"),
+        previous_independent_review=args.get("previous_independent_review"),
+        require_independent_review=args.get("require_independent_review", True))
+    return {"schema": "parcimonia.screenshot-progress/v1", "decision": decision,
+            "auto_act_allowed": False,
+            "limitation": "Caller-supplied reports and reviewer identity are not authenticated; no image, model, or action is run."}
 
 
 NUMBER = {"type": "number", "minimum": 0}
@@ -102,6 +118,17 @@ TOOLS = [
                          "top_k": {"type": "integer", "minimum": 1, "maximum": 16},
                          "max_selected_bytes": {"type": "integer", "minimum": 1, "maximum": 16777216}},
                         ("top_k", "max_selected_bytes")), "annotations": ANNOTATIONS},
+    {"name": "parcimonia_local_screenshot_progress", "title": "Suivre une évaluation de capture",
+     "description": "Comparer les critères et éléments de rapports fournis, appliquer une revue indépendante liée au rapport et proposer une décision. Aucune image, identité, note ou comparabilité de scène n'est attestée ; aucune exécution.",
+     "inputSchema": obj({"contract": {"type": "object"}, "current": {"type": "object"},
+                         "previous": {"type": ["object", "null"]},
+                         "independent_review": {"type": ["object", "null"]},
+                         "previous_independent_review": {"type": ["object", "null"]},
+                         "require_independent_review": {"type": "boolean"},
+                         "iteration": {"type": "integer", "minimum": 1, "maximum": 100},
+                         "max_iterations": {"type": "integer", "minimum": 1, "maximum": 100}},
+                        ("previous", "independent_review", "previous_independent_review", "require_independent_review", "iteration", "max_iterations")),
+     "annotations": ANNOTATIONS},
     {"name": "parcimonia_local_observations", "title": "Contrôler les observations d'une tâche",
      "description": "Comparer des observations fournies aux exigences exactes d'une tâche : dates, versions, empreintes et identité du vérificateur. Signaler manques, péremptions, contradictions et échecs récents ; proposer une observation suivante par couverture et latence déclarée. Rapports hôte non attestés, aucune action autorisée ou exécutée.",
      "inputSchema": obj({"request": OBSERVATION_REQUEST}),
@@ -112,4 +139,5 @@ if __name__ == "__main__":
     raise SystemExit(main(Server("parcimonia-local", TOOLS, {
         "parcimonia_local_plan": plan, "parcimonia_local_hardware": hardware,
         "parcimonia_local_context": context,
-        "parcimonia_local_observations": observations}, version="0.4.3")))
+        "parcimonia_local_observations": observations,
+        "parcimonia_local_screenshot_progress": screenshot_progress}, version="0.4.3")))

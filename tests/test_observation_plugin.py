@@ -61,7 +61,8 @@ def test_packaged_transport_discovers_and_reviews_current_stale_and_failed_repor
     assert replies[0]["result"]["serverInfo"]["version"] == "0.4.3"
     tools = {tool["name"]: tool for tool in replies[1]["result"]["tools"]}
     assert set(tools) == {"parcimonia_local_plan", "parcimonia_local_hardware",
-                          "parcimonia_local_context", "parcimonia_local_observations"}
+                          "parcimonia_local_context", "parcimonia_local_observations",
+                          "parcimonia_local_screenshot_progress"}
     schema = tools["parcimonia_local_observations"]["inputSchema"]
     assert schema["required"] == ["request"]
     assert schema["additionalProperties"] is False
