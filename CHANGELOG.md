@@ -42,6 +42,15 @@
 - Import captured MCP tool descriptors into execution profiles with unknown
   facets through an offline catalogue importer.
 - Version the Parcimonia cloud site workbench under `cloud/`.
+- Split `decision_adapter.py` into a `decisions` sub-package (two-stage, scored,
+  verifiers, I/O) behind a compatibility facade, and migrate the `asset_*`
+  family into an `assets` sub-package with import-path-compatible aliases.
+  No public API change; the full offline suite keeps its exact profile.
+- Gate vendored plugin copies on their recorded source digests, and harden
+  sdist extraction with the PEP 706 data filter.
+- Document the implemented map of `src/`, `plugins/` and `cloud/` alongside
+  the target architecture, and archive dated pilot reports under
+  `docs/archive/` with session journals under `wiki/journals/`.
 
 ## 0.5.2
 
