@@ -23,6 +23,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_SKIP_REASONS = {
     "Host has no FIFO support", "FIFO creation unavailable", "POSIX process-group cleanup",
+    "Native NTFS junction check requires Windows",
     "Host cannot create symlinks",
     "Optional native integration requires installed tesseract.",
     "Optional native integration requires installed pdftotext.",
