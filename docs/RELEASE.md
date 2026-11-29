@@ -1,10 +1,10 @@
-# Parcimonia 0.5.1 : livraison et qualification
+# Parcimonia 0.5.3 : livraison et qualification
 
 Cette version livre l'ensemble de la bibliothèque actuelle sous son nom Python
 historique `tiberium_ai` et son nom de distribution `tiberium-ai`. Elle ajoute la
-commande installée `parcimonia`. Le plugin indépendant `parcimonia-local` conserve
-sa version 0.4.1 et ses empreintes. Les archives originales sont disponibles dans
-la [release GitHub v0.5.1](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.1).
+commande installée `parcimonia`. Le plugin indépendant `parcimonia-local` accompagne cette livraison en version
+0.4.5 avec ses empreintes. Les archives originales sont disponibles dans
+la [release GitHub 0.5.3](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.3).
 
 Cette version livre le `main` intégré avec ses ajouts récents : catalogues et
 inspections d'assets, clients locaux texte/vision, capture/rejeu mémoire et
@@ -17,7 +17,7 @@ Dans un environnement Python dédié, installer la wheel livrée :
 
 ```powershell
 python -m venv .venv
-.venv/Scripts/python.exe -m pip install --no-index ./tiberium_ai-0.5.1-py3-none-any.whl
+.venv/Scripts/python.exe -m pip install --no-index ./tiberium_ai-0.5.3-py3-none-any.whl
 .venv/Scripts/parcimonia.exe --version
 .venv/Scripts/parcimonia.exe rules --input request.json --enforce-rules
 ```
@@ -69,7 +69,7 @@ sans accès réseau :
 
 ```powershell
 python -m pip download --only-binary=:all: --implementation py --abi none --platform any --python-version 3.10 --dest runs/release-wheelhouse pytest==9.1.1 tomli exceptiongroup typing_extensions colorama
-python scripts/qualify_release.py --output runs/release-0.5.1 --wheelhouse runs/release-wheelhouse --python C:/Python314/python.exe --python CHEMIN_PYTHON_310/python.exe
+python scripts/qualify_release.py --output runs/release-0.5.3 --wheelhouse runs/release-wheelhouse --python C:/Python314/python.exe --python CHEMIN_PYTHON_310/python.exe
 ```
 
 Les chemins d'interpréteurs doivent désigner des installations déjà présentes.

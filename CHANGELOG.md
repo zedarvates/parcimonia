@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.3 — 2026-11-29
 
 - Compare declared observation probes through complete hypothesis partitions,
   exact estimate budgets and an explicit information/latency/cost frontier.
