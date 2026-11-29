@@ -97,7 +97,13 @@ def qualify(output, interpreters, wheelhouse):
                     raise RuntimeError("Unsafe or unintended source archive member")
                 if member.isfile():
                     source_files[member.name] = hashlib.sha256(archive.extractfile(member).read()).hexdigest()
-            archive.extractall(work / "source")
+            # Defence in depth: every member is validated above, and the PEP 706
+            # "data" filter also strips unsafe modes. The fallback keeps older
+            # Python 3.10 patch levels (pre-PEP 706) working with the same guard.
+            try:
+                archive.extractall(work / "source", filter="data")
+            except TypeError:
+                archive.extractall(work / "source")
         write_json(output / "source-files.json", source_files)
         extracted, = (work / "source").iterdir()
         run("rebuild", [sys.executable, "-m", "build", "--no-isolation", "--sdist", "--wheel",
