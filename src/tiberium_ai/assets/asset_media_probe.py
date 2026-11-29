@@ -31,7 +31,7 @@ __all__ = ["PROFILE_ID", "BMFF_MEDIA_BRANDS", "SUPPORTED_DEMUXERS", "probe_asset
 
 PROFILE_ID = "parcimonia.ffprobe-stream-profile/v1"
 MAX_INPUT_BYTES = 1024 * 1024
-MAX_EXECUTABLE_BYTES = 64 * 1024 * 1024
+MAX_EXECUTABLE_BYTES = 256 * 1024 * 1024
 MAX_OUTPUT_BYTES = 64 * 1024
 MAX_STDERR_BYTES = 32 * 1024
 SUPPORTED_DEMUXERS = {"wav": "wav", "flac": "flac", "ogg": "ogg", "iso_bmff": "mov"}
@@ -173,7 +173,7 @@ def probe_asset_media(
         if not tool.is_file():
             raise OSError("not_a_regular_executable")
         report["backend"]["executable"] = str(tool)
-        before_hash = _identity(tool, deadline)
+        before_hash = _identity(tool, deadline, max_bytes=MAX_EXECUTABLE_BYTES)
         report["backend"]["executable_sha256"] = before_hash
     except TimeoutError:
         report["reason_codes"] = ["deadline_exceeded"]
@@ -235,7 +235,7 @@ def probe_asset_media(
                 report["status"] = "failed"
                 report["reason_codes"] = ["native_response_incomplete"]
                 return finish()
-            if _identity(tool, deadline) != before_hash:
+            if _identity(tool, deadline, max_bytes=MAX_EXECUTABLE_BYTES) != before_hash:
                 report["status"] = "failed"
                 report["reason_codes"] = ["executable_identity_changed"]
                 return finish()

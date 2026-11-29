@@ -37,5 +37,20 @@
       "src/tiberium_ai/screenshot_calibration.py": "1e5be5d6d232e9e60feb8991ac35486e6b1f28ee53a4c0290d74ec474b13a45f",
       "src/tiberium_ai/verification.py": "67380fca6de92eadf62e658c190870547887bb0246e341c5d5f8c21f77621440"
     }
+  },
+  "_vendor/reconnection_review.py": {
+    "source": "src/tiberium_ai/reconnection_review.py",
+    "project": "parcimonia",
+    "sha256": "a5970f5d2726fb7b7a250c50a0bd6eeae762fe6c250997fc54258be0f8f54841"
+  },
+  "_vendor/resources.py": {
+    "source": "src/tiberium_ai/resources.py",
+    "project": "parcimonia",
+    "sha256": "3d8cfafb292b3e79d021c930c087897d0d04a899557d553ecd257dcd96589d29"
+  },
+  "_vendor/sequential_plans.py": {
+    "source": "src/tiberium_ai/sequential_plans.py",
+    "project": "parcimonia",
+    "sha256": "14266d7e3adcf94580dcdb42cf92421680cddc27e9e2e35abd8650598e4aefcd"
   }
 }

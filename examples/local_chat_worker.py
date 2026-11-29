@@ -24,6 +24,7 @@ from tiberium_ai.local_probe import (
     _endpoint, _positive_number, _reject_constant, _unique_object,
 )
 from tiberium_ai.local_retrieval import retrieve_context
+from tiberium_ai.local_vision_reply import vision_request_sha256
 
 MAX_REQUEST_BYTES = 262144
 MAX_MULTIMODAL_REQUEST_BYTES = 6 * 1024 * 1024
@@ -183,7 +184,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         output = {**result, "task_id": request["task_id"]}
         if request["schema_version"] == 2:
-            output.update(schema_version=4, request_schema_version=2)
+            output.update(schema_version=4, request_schema_version=2,
+                          request_sha256=vision_request_sha256(request))
             if "images" not in output:
                 output["images"] = _validate_messages(messages, 2)
         if context is not None:

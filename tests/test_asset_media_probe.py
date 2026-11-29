@@ -233,9 +233,7 @@ def test_detectable_executable_change_discards_native_output(monkeypatch, tool):
 
 
 def test_identity_size_failure_prevents_native_execution(monkeypatch, tool):
-    def unavailable(path, deadline):
-        raise module._IdentityError("executable_identity_unavailable")
-    monkeypatch.setattr(module, "_identity", unavailable)
+    monkeypatch.setattr(module, "MAX_EXECUTABLE_BYTES", tool.stat().st_size - 1)
     calls = _fake(monkeypatch, [])
     report = probe_asset_media(**_request(tool))
     assert report["status"] == "indeterminate" and report["reason_codes"] == ["executable_identity_unavailable"]
@@ -248,7 +246,8 @@ def test_global_deadline_includes_preflight_parser_and_cleanup(monkeypatch, tool
     start = clock[0]
     monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     identities = []
-    def identity(path, deadline):
+    def identity(path, deadline, *, max_bytes):
+        assert max_bytes == module.MAX_EXECUTABLE_BYTES
         identities.append(deadline)
         return "a" * 64
     monkeypatch.setattr(module, "_identity", identity)

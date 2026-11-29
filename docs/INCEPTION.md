@@ -30,7 +30,7 @@ sont obligatoires et les champs supplémentaires sont refusés.
 | Type | Champs du payload | Usage |
 | --- | --- | --- |
 | `checkpoint` | `goal`, `state`, `next_action`, `acceptance`, `decision_ids`, `outcome_ids`, `open_actions` | Contexte de reprise et références aux décisions et tentatives utiles |
-| `outcome` | `summary`, `result`, `verification`, `why`, `cause_status` | Résultat d'une tentative et statut de son explication |
+| `outcome` | `summary`, `result`, `verification`, `why`, `cause_status` | Résultat d'une tentative et statut de son explication. La version 2 d'un résultat ajoute `evidence_binding`. |
 | `decision` | `summary`, `rationale`, `alternatives` | Choix effectué, raison et alternatives considérées |
 | `lesson` | `summary`, `limits` | Enseignement réutilisable avec ses conditions de validité |
 | `link` | `from_id`, `to_id`, `relation`, `mode`, `status`, `reason` | Relation proposée, confirmée ou rejetée entre événements |
@@ -82,6 +82,47 @@ chaque copie. `init` refuse une base déjà présente. Une commande de lecture
 n'en crée jamais une implicitement. La création demande des permissions `0600`
 pour la base et les exports sur les systèmes qui les prennent en charge ; les
 ACL Windows et les répertoires parents restent gérés par l'appelant.
+
+La commande `advise` examine un catalogue fourni par l'appelant avant une
+éventuelle reprise. Elle lit un fichier JSON UTF-8 contenant les champs
+`query`, `catalog` et, si besoin, `review_documents` décrits dans le
+[guide de décision](SHADOW_ROUTING.md#discussion-suggestions).
+Elle produit une proposition ou une abstention. Elle fonctionne sans base
+SQLite et sans accès à un compte de conversations.
+
+Après une abstention faute d'indices suffisants, `review_documents` permet de
+consulter jusqu'à trois références lexicales. L'appelant choisit les documents
+éligibles. La commande renvoie leurs références et empreintes en gardant la
+destination vide. Aucun relais n'est exécuté.
+
+```sh
+python scripts/parcimonia_inception.py advise --input demande.json
+```
+
+La commande `review-reply` vérifie une réponse de relecture fournie dans le
+même format d'entrée, avec le champ supplémentaire `reply`. Fournir
+`{"id":"river","quote":"déversoir amont","missing":null}` pour une citation,
+ou `{"id":null,"quote":null,"missing":"Quel tronçon ?"}` pour une demande
+d'information. La commande recalcule la sélection et localise la citation
+dans la carte correspondante. La sortie contient l'empreinte de la carte et
+les indices de caractères `start` inclus et `end` exclu. Une citation
+présente reste au statut `needs_review`. Le superviseur juge sa pertinence.
+
+```sh
+python scripts/parcimonia_inception.py review-reply --input relecture.json
+```
+
+`review-passages` accepte `query`, `catalog` et `review_documents`. Elle
+extrait au maximum un passage de 240 caractères par carte présélectionnée
+après une abstention faute d'indices suffisants. Le texte est copié de la
+carte et accompagné de ses coordonnées et de l'empreinte. Plusieurs phrases
+contiguës d'un même paragraphe peuvent former le passage. Le choix maximise
+le nombre de termes de la demande retrouvés dans les passages examinés. Il indique
+au superviseur où regarder et garde le statut `needs_review`.
+
+```sh
+python scripts/parcimonia_inception.py review-passages --input demande.json
+```
 
 Pour un nouveau record, enregistrer le fichier `empty-heads.json` contenant :
 
@@ -159,6 +200,114 @@ tests, services, autorisations et sources doit être revérifié avant l'action
 suivante. Le rapport n'exécute aucune action et ne certifie pas la fraîcheur des
 preuves externes. Une synchronisation non observée ne devient pas une preuve
 d'absence de travail sur l'autre copie.
+
+Le superviseur peut comparer les sources enregistrées avec des observations
+qu'il vient de recueillir. Pour chaque source observée, fournir un objet
+avec `event_id` et les champs de source `id`, `version`, `uri`, `sha256`
+et `availability`. Le couple `event_id` et `id` doit figurer dans les
+sources du rapport de reprise. Grouper les observations dans une liste JSON,
+puis relancer la reprise avec ce fichier.
+
+```sh
+python scripts/parcimonia_inception.py resume --db cloud.sqlite --project mon-projet --source-observations observations.json
+```
+
+`source_checks` rapporte `matched` pour une source disponible dont l'URI,
+la version et l'empreinte correspondent. Une différence donne `changed`.
+Une observation absente, une disponibilité non confirmée ou une empreinte
+manquante donne `unresolved`, sauf en présence d'une différence établie.
+Une source modifiée ou non résolue fait passer le rapport à `needs_review`.
+Chaque contrôle désigne la source et l'événement concernés. Les événements
+enregistrés restent consultables. Inception compare les données fournies
+et laisse au superviseur la vérification de leur provenance et de leur date.
+
+Pour vérifier aussi les conditions d'un résultat, enregistrer dans son
+payload un objet `evidence_binding` contenant trois champs.
+
+| Champ | Valeur |
+| --- | --- |
+| `input_sha256` | SHA-256 de l'entrée de la tentative |
+| `policy` | Objet `id`, `version` et `sha256` de la politique appliquée |
+| `verifier` | Objet `id`, `version` et `sha256` du vérificateur |
+
+À la reprise, fournir une liste de relevés avec les mêmes trois champs et
+`event_id` pour désigner le résultat. Utiliser `null` pour une composante
+non observée. `evidence_checks` indique quelle composante a changé ou reste
+à examiner. Un résultat ancien sans liaison apparaît comme non résolu avec
+`binding_missing`. Une différence déclenche `needs_review` pour la reprise
+et n'altère pas le journal.
+
+```sh
+python scripts/parcimonia_inception.py resume --db cloud.sqlite --project mon-projet --evidence-observations conditions.json
+```
+
+Les événements avec `evidence_binding` utilisent
+`parcimonia.inception-event/v2`. La version actuelle lit aussi les événements
+v1. Mettre à jour le récepteur avant d'échanger un lot contenant un événement
+v2. La comparaison des observations est consultative.
+
+Un résultat v2 peut aussi inclure un objet `transition` décrivant l'état
+avant une action et une observation au cours du même épisode.
+
+```json
+{
+  "episode_id": "essai-local",
+  "action_id": "tentative-1",
+  "state_before": "Service au repos",
+  "state_observed_at": "2026-11-26T10:00:00Z",
+  "action": "Démarrer le service",
+  "action_at": "2026-11-26T10:00:30Z",
+  "effect": {
+    "key": "etat-service",
+    "value": "Démarré",
+    "observed_at": "2026-11-26T10:02:00Z"
+  }
+}
+```
+
+Les dates sont en UTC. L'état est relevé avant ou au moment de l'action et
+l'effet est observé à partir de l'action. Utiliser `effect: null` quand le
+relevé reste en attente. Pour conserver une observation tardive, ajouter
+un résultat distinct avec les mêmes `episode_id`, `action_id` et dates de
+l'état et de l'action, puis référencer les deux événements dans le checkpoint.
+La reprise retourne `episode_timelines` et indique le délai depuis l'action.
+Des valeurs différentes pour la même mesure au même instant restent visibles
+et déclenchent `needs_review`, tout comme deux descriptions incompatibles de
+l'action ou une action sans observation. Des valeurs différentes à des dates
+différentes sont conservées dans l'ordre du relevé. Le superviseur interprète
+la relation entre l'action et l'effet.
+
+Pour une recette de reconnexion, `review-reconnect --input preuves.json`
+rapproche la première action observée côté client et ses applications
+côté serveur. Le fichier contient `run_id`, `action_id`, `client` et
+`server`. Les deux volets déclarent le même `run_id`, le SHA-256 de leur
+version dans `revision_sha256` et celui de leur pièce dans `source_sha256`.
+
+- Le volet client contient `interrupted` et `rejoined`, chacun valant
+  `true`, `false` ou `null`. `first_action` contient `id` et `effect`
+  si une première action est attribuée au retour en jeu. `effect` décrit
+  l'effet côté client. Utiliser `null` pour une observation manquante.
+- Le volet serveur contient le même `action_id`, les `application_ids`
+  et `complete`. Un identifiant serveur correspond à une application
+  effective, et sa retransmission garde le même identifiant. `complete`
+  indique que le relevé couvre la fenêtre utile, y compris la période où
+  une application tardive aurait pu arriver. Sans action identifiée,
+  `action_id` vaut `null`, la liste est vide et `complete` vaut `false`.
+
+`observed_once` exige interruption, retour et effet côté client, ainsi
+qu'une seule application sur un relevé serveur complet. Une application
+répétée avec deux identifiants est un échec. Des données insuffisantes
+donnent `unknown`. Un effet client déclaré avec un relevé serveur complet
+sans application donne `conflict`. Le rapport lie les empreintes fournies
+aux deux volets et laisse au consommateur le contrôle de leur provenance.
+
+Pour une action demandée avant l'interruption et dont l'effet a été retrouvé à
+la reconnexion, ajouter `"action_phase": "before_interruption"` et fournir
+`client.reconciled_action` à la place de `client.first_action`. Le rapport
+conserve cette phase. Un reçu dont l'accusé client a été perdu peut ainsi être
+rapproché de l'état retrouvé et de ses applications serveur. Ce résultat
+qualifie la réconciliation de l'action déclarée. La première action nouvellement
+lancée après le retour reste une mesure distincte.
 
 Pour mettre à jour une reprise, lire d'abord les têtes et les conserver dans un
 nouveau fichier :

@@ -15,6 +15,7 @@ from typing import Any, Sequence
 from .feasibility import diagnose
 from .reduced_feasibility import diagnose_via_2sat
 from .reductions import reduce_to_2cnf
+from .sequential_plans import review_sequential_plans
 from .stability import inspect_python_stability
 
 MAX_INPUT_BYTES = 256 * 1024
@@ -53,6 +54,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     reduction.add_argument("--with-observations", action="store_true")
     solve = commands.add_parser("solve", help="check a Boolean contract through 2-SAT")
     solve.add_argument("input", help="explicit UTF-8 JSON request file")
+    plans = commands.add_parser("plans", help="compare sequential plans with hard limits")
+    plans.add_argument("input", help="explicit UTF-8 JSON plan request file")
     stability = commands.add_parser("stability", help="inspect Python patterns without execution")
     stability.add_argument("input", help="explicit UTF-8 Python source file")
     stability.add_argument("--source-id", required=True)
@@ -60,7 +63,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     try:
         source = _read_input(arguments.input)
-        if arguments.command in {"feasibility", "reduce", "solve"}:
+        if arguments.command in {"feasibility", "reduce", "solve", "plans"}:
             request = json.loads(
                 source, object_pairs_hook=_unique_object, parse_constant=_reject_constant
             )
@@ -72,6 +75,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     request, include_observations=arguments.with_observations
                 )
                 indeterminate = report["status"] == "indeterminate"
+            elif arguments.command == "plans":
+                report = review_sequential_plans(request)
+                indeterminate = all(row["status"] == "unknown" for row in report["alternatives"])
             else:
                 report = diagnose_via_2sat(request)
                 indeterminate = report["feasibility"] == "indeterminate"

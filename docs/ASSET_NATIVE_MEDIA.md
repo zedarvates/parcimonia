@@ -27,6 +27,11 @@ exécutable local précis ; sinon, `ffprobe` est recherché dans `PATH`. `--time
 vaut 10 secondes par défaut, avec un maximum de 30. L'import d'un module ou
 l'inspection initiale ne déclenchent pas le sondage natif.
 
+Le fichier exécutable `ffprobe` peut mesurer jusqu'à 256 Mio, ce qui inclut des
+distributions Windows statiques. Son empreinte est lue par blocs avant et après
+le sondage dans le même délai. Les limites d'entrée et de sortie du sondage
+restent indépendantes de celle de l'exécutable.
+
 `enrich-media` relit l'observation sauvegardée sans relancer l'outil. La source,
 la révision, le nom et le SHA des octets doivent correspondre exactement à
 l'inspection. La réponse JSON native est reparsée, son hash stdout vérifié et sa

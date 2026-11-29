@@ -12,6 +12,9 @@ import sys
 
 import pytest
 
+from tiberium_ai.reflex import ReflexKind, ReflexQuestion
+from tiberium_ai.vision_decision import SCHEMA as DECISION_SCHEMA, review_vision_decisions, vision_questions_sha256
+from tiberium_ai.vision_region import SCHEMA, review_vision_region
 from test_local_chat_vision import image_part, png, server
 
 
@@ -62,6 +65,73 @@ def test_image_and_existing_context_reach_one_http_post_without_version_collisio
     assert json.loads(calls[0]["messages"][1]["content"])["content"] == raw.decode()
     assert str(context).encode() not in completed.stdout
     assert b"data:image" not in completed.stdout
+
+
+def test_worker_region_review_uses_the_exact_image_after_context_insertion(tmp_path):
+    context = tmp_path / "context.txt"
+    context.write_text("Repère de la carte.", encoding="utf-8")
+    proposal = {"schema": SCHEMA, "question_id": "marker", "image_index": 0,
+                "presence": "present", "box": [0, 0, 1, 1]}
+    reply = {"model": "local-fixture", "choices": [{
+        "message": {"role": "assistant", "content": json.dumps(proposal)}, "finish_reason": "stop",
+    }]}
+    original = request()
+    with server(response=reply) as (url, calls):
+        completed = run(original, "--base-url", url, "--context-file", str(context))
+    assert completed.returncode == 0 and len(calls) == 1
+    output = json.loads(completed.stdout)
+    report = review_vision_region(original, output, question_id="marker")
+    assert report["status"] == "needs_review" and report["box"] == proposal["box"]
+    assert report["image_sha256"] == hashlib.sha256(png()).hexdigest()
+    assert report["auto_act_allowed"] is False
+    assert report["request_sha256"] == output["request_sha256"]
+    other = copy.deepcopy(original)
+    other["messages"][0]["content"][0]["text"] = "Locate another marker in the same image."
+    changed = review_vision_region(other, output, question_id="marker")
+    assert changed["reason"] == "request_binding_mismatch" and changed["box"] is None
+    legacy = {key: value for key, value in output.items() if key != "request_sha256"}
+    unknown = review_vision_region(original, legacy, question_id="marker")
+    assert unknown["status"] == "unknown" and unknown["reason"] == "request_binding_missing"
+
+
+def test_worker_typed_vision_review_reuses_reflex_with_no_authorization():
+    questions = (
+        ReflexQuestion("color", ReflexKind.CHOICE, "Identify color.", {"blue": "Blue", "red": "Red"}),
+        ReflexQuestion("visibility", ReflexKind.SCORE, "Grade visibility.", ["low", "high"]),
+        ReflexQuestion("present", ReflexKind.NOUL, "Is the marker present?"),
+    )
+    answers = {
+        "color": {"choice": "blue", "probabilities": {"blue": 0.9, "red": 0.1}},
+        "visibility": {"score": 1, "probabilities": {"low": 0, "high": 1}},
+        "present": {"noul": 0.7, "probabilities": {"false": 0.3, "true": 0.7}},
+    }
+    proposal = {"schema": DECISION_SCHEMA, "questions_sha256": vision_questions_sha256(questions),
+                "image_index": 0, "answers": answers}
+    reply = {"model": "local-fixture", "choices": [{
+        "message": {"role": "assistant", "content": json.dumps(proposal)}, "finish_reason": "stop",
+    }]}
+    original = request()
+    with server(response=reply) as (url, calls):
+        completed = run(original, "--base-url", url)
+    assert completed.returncode == 0 and len(calls) == 1
+    output = json.loads(completed.stdout)
+    report = review_vision_decisions(original, output, questions=questions)
+    assert report["status"] == "needs_review" and report["uncalibrated"]
+    assert report["auto_act_allowed"] is False
+    assert report["answers"]["color"]["choice"] == "blue"
+    assert report["answers"]["visibility"]["score"] == 1
+    assert report["answers"]["present"]["noul"] == 0.7
+    assert all(answer["auto_act_allowed"] is False for answer in report["answers"].values())
+    for changed in ({"questions_sha256": "0" * 64}, {"answers": {"color": answers["color"]}},
+                    {"answers": {**answers, "present": {**answers["present"], "noul": 0.1}}},
+                    {"answers": {**answers, "color": {**answers["color"], "choice": "other"}}},
+                    {"answers": {**answers, "visibility": {**answers["visibility"], "score": 2}}}):
+        invalid = review_vision_decisions(
+            original, {**output, "content": json.dumps({**proposal, **changed})}, questions=questions)
+        assert invalid["status"] == "invalid" and invalid["answers"] is None
+    uncertain = review_vision_decisions(
+        original, {**output, "content": json.dumps({**proposal, "answers": None})}, questions=questions)
+    assert uncertain["status"] == "uncertain" and uncertain["answers"] is None
 
 
 @pytest.mark.parametrize("rag_status", ["success", "failure"])

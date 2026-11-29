@@ -1,4 +1,4 @@
-# Parcimonia Local 0.4.3 — candidat
+# Parcimonia Local 0.4.5 — candidat
 
 Proposer des routes de calcul et des fichiers utiles à partir de mesures et de sources vérifiées par empreinte.
 
@@ -14,7 +14,20 @@ Pour tester dans Codex, ajouter le dossier à un marketplace local puis installe
 le plugin et ouvrir une nouvelle session qui le charge. La découverte des outils
 et un appel réel dans cette session sont nécessaires pour qualifier cette surface.
 Les outils se nomment `parcimonia_local_plan`, `parcimonia_local_hardware`,
-`parcimonia_local_context` et `parcimonia_local_observations`.
+`parcimonia_local_context`, `parcimonia_local_observations` et
+`parcimonia_local_reconnect` et `parcimonia_local_sequential_plans`.
+
+`parcimonia_local_sequential_plans` contrôle les étapes, les dépendances et les
+budgets d'alternatives poursuivant le même objectif. Le résultat conserve
+les états inconnus et le front de Pareto sur les axes demandés. L'objet
+`request` suit `docs/FEASIBILITY_DIAGNOSTICS.md` dans le dépôt.
+
+`parcimonia_local_reconnect` compare les pièces client et serveur de la même
+action. Un reçu retransmis garde son identifiant. Une action compte comme
+observée une seule fois lorsque l'effet client et le relevé serveur complet
+concordent. Le candidat distingue les actions après retour et les actions
+antérieures réconciliées. Le format `request` est décrit dans
+`docs/INCEPTION.md` dans le dépôt.
 
 Les requêtes et réponses JSON-RPC sont bornées à 1 Mio chacune. Les identifiants
 texte de requête ont une limite de 256 octets UTF-8. En cas de résultat trop

@@ -17,12 +17,16 @@ import stat
 import sys
 from typing import Any, Sequence
 
+from .discussion_routing import advise_discussion
+from .discussion_review import evaluate_discussion_review
+from .discussion_passages import review_discussion_passages
+from .reconnection_review import review_reconnection
 from .inception import InceptionStore
 from .knowledge_cli import _encoded, _read_json, _write_new
 from .knowledge_crosswalk import MAX_INDEX_BYTES
 
 
-def _output_available(path: str, database: str) -> None:
+def _output_available(path: str, database: str | None) -> None:
     """Catch existing destinations before a durable operation, without reserving.
 
     The final exclusive writer still handles a concurrent creation. This check
@@ -35,7 +39,7 @@ def _output_available(path: str, database: str) -> None:
         pass
     else:
         raise FileExistsError("Output path already exists, including a dangling link.")
-    if target.resolve() == Path(database).resolve():
+    if database is not None and target.resolve() == Path(database).resolve():
         raise ValueError("The output file must differ from the SQLite database.")
     if not stat.S_ISDIR(target.parent.stat().st_mode):
         raise ValueError("Output parent must be an existing directory.")
@@ -91,6 +95,26 @@ def _parser() -> argparse.ArgumentParser:
     _common(resume)
     resume.add_argument("--project", help="Omit to list the known projects")
     resume.add_argument("--record", default="main", help="Checkpoint record key")
+    resume.add_argument("--source-observations", help="JSON list of source observations for this checkpoint")
+    resume.add_argument("--evidence-observations", help="JSON list of input, policy and verifier observations")
+
+    advise = commands.add_parser("advise", help="Suggest a discussion from a supplied catalog")
+    advise.add_argument("--input", required=True,
+                        help="JSON object containing query, catalog and optional review_documents")
+    advise.add_argument("--out", help="Also write the advice to a new private file")
+
+    review = commands.add_parser("review-reply", help="Check a discussion review reply against its sources")
+    review.add_argument("--input", required=True,
+                        help="JSON object containing query, catalog, review_documents and reply")
+    review.add_argument("--out", help="Also write the review check to a new private file")
+
+    passages = commands.add_parser("review-passages", help="Extract passages from shortlisted review documents")
+    passages.add_argument("--input", required=True, help="JSON object containing query, catalog and review_documents")
+    passages.add_argument("--out", help="Also write the passages to a new private file")
+
+    reconnect = commands.add_parser("review-reconnect", help="Review a first action after reconnection")
+    reconnect.add_argument("--input", required=True, help="JSON client and server evidence for the same run")
+    reconnect.add_argument("--out", help="Also write the reconnection review to a new private file")
 
     status = commands.add_parser("status", help="Inspect project and optional peer exchange state")
     _common(status, project=True)
@@ -132,14 +156,36 @@ def main(argv: Sequence[str] | None = None) -> int:
     operation_completed = False
     try:
         if arguments.out:
-            _output_available(arguments.out, arguments.db)
+            _output_available(arguments.out, getattr(arguments, "db", None))
         # Read and validate JSON syntax/bounds before opening or mutating a DB.
         payload = _read_json(arguments.input) if hasattr(arguments, "input") else None
         sources = _read_json(arguments.sources) if getattr(arguments, "sources", None) else None
         expected_heads = (_read_json(arguments.expected_heads)
                           if hasattr(arguments, "expected_heads") else None)
 
-        if arguments.command == "init":
+        if arguments.command == "advise":
+            if not isinstance(payload, dict) or set(payload) not in (
+                {"query", "catalog"}, {"query", "catalog", "review_documents"},
+            ):
+                raise ValueError("Expected query, catalog and optional review_documents.")
+            if "review_documents" in payload and not isinstance(payload["review_documents"], list):
+                raise ValueError("Review documents must be a list.")
+            result = advise_discussion(
+                payload["query"], payload["catalog"], review_documents=payload.get("review_documents")
+            )
+        elif arguments.command == "review-reply":
+            if not isinstance(payload, dict) or set(payload) != {"query", "catalog", "review_documents", "reply"}:
+                raise ValueError("Expected query, catalog, review_documents and reply.")
+            result = evaluate_discussion_review(
+                payload["query"], payload["catalog"], payload["review_documents"], payload["reply"],
+            )
+        elif arguments.command == "review-passages":
+            if not isinstance(payload, dict) or set(payload) != {"query", "catalog", "review_documents"}:
+                raise ValueError("Expected query, catalog and review_documents.")
+            result = review_discussion_passages(payload["query"], payload["catalog"], payload["review_documents"])
+        elif arguments.command == "review-reconnect":
+            result = review_reconnection(payload)
+        elif arguments.command == "init":
             InceptionStore.create(arguments.db, arguments.node)
             result = {"schema": "parcimonia.inception-cli-init/v1", "db": arguments.db,
                       "node_id": arguments.node, "write": "created"}
@@ -148,7 +194,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             if arguments.command == "projects":
                 result = store.projects()
             elif arguments.command == "resume":
-                result = (store.resume(arguments.project, record_key=arguments.record)
+                observations = {}
+                for key in ("source_observations", "evidence_observations"):
+                    path = getattr(arguments, key)
+                    if path is not None:
+                        if not arguments.project:
+                            raise ValueError("Resume observations require --project.")
+                        value = _read_json(path)
+                        if not isinstance(value, list):
+                            raise ValueError(f"Expected a list for {key}.")
+                        observations[key] = value
+                result = (store.resume(arguments.project, record_key=arguments.record, **observations)
                           if arguments.project else store.projects())
             elif arguments.command == "status":
                 result = store.status(arguments.project, peer_id=arguments.peer)

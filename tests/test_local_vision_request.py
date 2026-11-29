@@ -15,7 +15,9 @@ import zlib
 
 import pytest
 
-from tiberium_ai.local_chat import MAX_IMAGE_BYTES, _request
+from tiberium_ai.local_chat import MAX_IMAGE_BYTES, _request, _validate_messages
+from tiberium_ai.local_vision_reply import vision_request_sha256
+from tiberium_ai.vision_region import SCHEMA, review_vision_region
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +49,56 @@ def invoke(argv):
     with patch.object(builder.sys, "stdout", stdout), patch.object(builder.sys, "stderr", stderr):
         code = builder.main(argv)
     return code, stdout.getvalue(), stderr.getvalue()
+
+
+@pytest.fixture
+def region_proposal(tmp_path):
+    image = tmp_path / "target.png"
+    image.write_bytes(png())
+    request = builder.build_request(task_id="vision-region", model="local-fixture",
+                                   prompt="Locate the patch.", image_paths=[str(image)])
+    messages = [{"role": "system", "content": "Context follows."},
+                {"role": "user", "content": "Reference."}, *request["messages"]]
+    completion = {"kind": "local_completion", "schema_version": 4, "request_schema_version": 2,
+                  "requested_model": request["model"], "status": "completed",
+                  "task_id": request["task_id"], "request_sha256": vision_request_sha256(request),
+                  "images": _validate_messages(messages, 2)}
+    detection = {"schema": SCHEMA, "question_id": "find-patch", "image_index": 0,
+                 "presence": "present", "box": [0, 0, 1, 1]}
+    return request, completion, detection
+
+
+@pytest.mark.parametrize(("presence", "box", "status"), [
+    ("present", [0, 0, 1, 1], "needs_review"),
+    ("absent", None, "absent"),
+    ("uncertain", None, "uncertain"),
+    ("absent", [0, 0, 1, 1], "invalid"),
+    ("uncertain", [0, 0, 1, 1], "invalid"),
+    ("present", [0, 0, 0, 1], "invalid"),
+    ("present", [0, 0, 2, 1], "invalid"),
+    ("present", [False, 0, 1, 1], "invalid"),
+])
+def test_region_contract_requires_presence_and_valid_pixel_bounds(region_proposal, presence, box, status):
+    request, completion, proposal = region_proposal
+    completion["content"] = json.dumps({**proposal, "presence": presence, "box": box})
+    review = review_vision_region(request, completion, question_id="find-patch")
+    assert review["status"] == status and review["auto_act_allowed"] is False
+    assert review["box"] == (box if status == "needs_review" else None)
+
+
+def test_region_contract_checks_image_receipt_model_and_exact_question(region_proposal):
+    request, completion, proposal = region_proposal
+    completion["content"] = json.dumps(proposal)
+    assert review_vision_region(request, completion, question_id="other")["reason"] == "invalid_proposal"
+    duplicate = completion["content"].replace('"presence":', '"presence":"absent","presence":')
+    report = review_vision_region(request, {**completion, "content": duplicate}, question_id="find-patch")
+    assert report["reason"] == "invalid_proposal"
+    report = review_vision_region(request, {**completion, "status": "unreachable"}, question_id="find-patch")
+    assert report["status"] == "unknown"
+    for mismatch in ({"requested_model": "other"},
+                     {"images": [{**completion["images"][0], "sha256": "0" * 64}]}):
+        report = review_vision_region(request, {**completion, **mismatch}, question_id="find-patch")
+        assert report["reason"] == "completion_receipt_mismatch"
 
 
 def args(path, **options):

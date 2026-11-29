@@ -52,6 +52,16 @@
   the target architecture, and archive dated pilot reports under
   `docs/archive/` with session journals under `wiki/journals/`.
 
+- Verify inception evidence and review discussion routing before accepting a
+  checkpoint exchange.
+- Compare sequential alternatives through the CLI and two new advisory Parcimonia
+  Local 0.4.5 tools (`parcimonia_local_reconnect`,
+  `parcimonia_local_sequential_plans`), with byte-matched vendored sources.
+- Bind region and Reflex proposals to vision receipts.
+- Admit bounded static ffprobe builds up to 256 MiB in the native media probe on
+  Windows, so full local builds remain hashable within the identity budget;
+  the text extraction budget stays at 64 MiB.
+
 ## 0.5.2
 
 - Add a local evidence workflow for checkpoints, repository deltas, Git diffs,
