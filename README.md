@@ -18,10 +18,10 @@ You can use it to:
 - catalogue asset metadata with source-bound tags and review decisions;
 - capture and replay bounded observations while separating estimates from measurements.
 
-**Stable library: [0.5.1](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.1).
-Separate local Codex plugin: 0.4.1. No automatic production routing is enabled.**
+**Stable library: [0.5.3](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.3).
+Separate local Codex plugin: 0.4.5. No automatic production routing is enabled.**
 
-The separate local plugin has a [0.4.3 source candidate](plugins/parcimonia-local/README.md)
+The separate local plugin has a [0.4.5 source candidate](plugins/parcimonia-local/README.md)
 with advisory [observation review](docs/VERIFIED_OBSERVATIONS.md).
 
 [Try it](#try-the-stable-demo) · [Capabilities](#available-capabilities) ·
@@ -32,7 +32,7 @@ with advisory [observation review](docs/VERIFIED_OBSERVATIONS.md).
 Requires **Python 3.10+** and Git. From your chosen working directory:
 
 ```sh
-git clone --branch v0.5.1 --depth 1 https://github.com/zedarvates/parcimonia.git
+git clone --branch v0.5.3 --depth 1 https://github.com/zedarvates/parcimonia.git
 cd parcimonia
 python -m venv .venv
 ```
@@ -77,9 +77,9 @@ add `--json` to the demo command for structured decisions.
 
 | Need | Starting point |
 | --- | --- |
-| Use the stable library or installed `parcimonia` command | The demo above, or the wheel and checksums in [release 0.5.1](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.1); follow the [installation guide](docs/RELEASE.md). |
+| Use the stable library or installed `parcimonia` command | The demo above, or the wheel and checksums in [release 0.5.3](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.3); follow the [installation guide](docs/RELEASE.md). |
 | Explore newer source or contribute | Clone the default branch; see [contributing](#contributing). `main` can contain changes absent from the stable archives. |
-| Try the separate local Codex plugin | Follow [Parcimonia Local](plugins/parcimonia-local/README.md). Its version is 0.4.1; a library installation does not install or activate it in Codex. |
+| Try the separate local Codex plugin | Follow [Parcimonia Local](plugins/parcimonia-local/README.md). Its version is 0.4.5; a library installation does not install or activate it in Codex. |
 
 **Compatibility:** Python 3.10+; installation paths for Windows and Linux are
 shown above. The Python distribution is still `tiberium-ai` and imports use
@@ -138,7 +138,9 @@ local Codex. [Codex hook configuration](https://learn.chatgpt.com/docs/hooks).
 | Memory and observations | Bounded capture/replay with versioned evidence; no automatic ingestion of every conversation | [Memory capture](docs/MEMORY_CAPTURE.md) |
 | Feasibility checks | Bounded Boolean requirements and explicit 2-SAT reduction | [Diagnostics](docs/FEASIBILITY_DIAGNOSTICS.md) |
 | Local text/vision clients | Explicit, bounded requests; model quality and hardware readiness require local evaluation | [Text](docs/LOCAL_LLM_EUREKAI.md) · [Vision](docs/LOCAL_VISION.md) |
-| Similar and complementary asset relations | Added on `main` **after 0.5.1**; declared references, not certified geometric compatibility | [Relations](docs/ASSET_RELATIONS.md) |
+| Similar and complementary asset relations | Shipped in 0.5.2; declared references, not certified geometric compatibility | [Relations](docs/ASSET_RELATIONS.md) |
+| Local evidence workflow | Checkpoints, repository deltas, Git diffs and pytest receipts with optional coverage; static evidence stays distinct from test execution | [Evidence workflow](docs/EVIDENCE_WORKFLOW.md) |
+| Sequential plan comparison | Verify step order, goal and hard limits before comparing time, tokens, VRAM peak or energy across supplied alternatives | [Diagnostics](docs/FEASIBILITY_DIAGNOSTICS.md) |
 
 [Inception discussion continuity](docs/INCEPTION.md) adds an opt-in durable
 journal, fresh-session checkpoints and explicit event exchange between replicas.
@@ -203,7 +205,7 @@ The [Parcimonia v3 LFM3-VL-2B LoRA](https://huggingface.co/zedgamer/parcimonia-l
 - Confidence is caller-declared and uncalibrated. Unknown cost is not zero;
   unsupported requirements and ambiguous route IDs cause abstention.
 - Published archive qualification covers installation and existing behavior.
-  See the [release report](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.1)
+  See the [release report](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.3)
   and [benchmark plan](docs/BENCHMARKS.md) for what was checked and what remains.
 - A configured adapter or a passing offline fixture does not establish that a
   model, GPU, live service or native Codex session works in your environment.

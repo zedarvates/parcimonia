@@ -19,10 +19,10 @@ Vous pouvez l'utiliser pour :
 - cataloguer les métadonnées d'assets avec des propositions de tags sourcées et des décisions de revue ;
 - capturer et rejouer des observations bornées en séparant estimations et mesures.
 
-**Bibliothèque stable : [0.5.1](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.1).
-Plugin Codex local distinct : 0.4.1. Aucun routage automatique de production activé.**
+**Bibliothèque stable : [0.5.3](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.3).
+Plugin Codex local distinct : 0.4.5. Aucun routage automatique de production activé.**
 
-Le plugin local distinct dispose d'un [candidat 0.4.3 dans les sources](plugins/parcimonia-local/README.md)
+Le plugin local distinct dispose d'un [candidat 0.4.5 dans les sources](plugins/parcimonia-local/README.md)
 avec une [revue consultative des observations](docs/VERIFIED_OBSERVATIONS.md).
 
 [Essayer](#essayer-la-démo-stable) · [Capacités](#capacités-disponibles) ·
@@ -33,7 +33,7 @@ avec une [revue consultative des observations](docs/VERIFIED_OBSERVATIONS.md).
 Prérequis : **Python 3.10+** et Git. Depuis votre dossier de travail :
 
 ```sh
-git clone --branch v0.5.1 --depth 1 https://github.com/zedarvates/parcimonia.git
+git clone --branch v0.5.3 --depth 1 https://github.com/zedarvates/parcimonia.git
 cd parcimonia
 python -m venv .venv
 ```
@@ -80,9 +80,9 @@ pour obtenir les décisions structurées.
 
 | Besoin | Point de départ |
 | --- | --- |
-| Utiliser la bibliothèque stable ou la commande installée `parcimonia` | La démo ci-dessus, ou la wheel et les empreintes de la [version 0.5.1](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.1) ; suivre le [guide d'installation](docs/RELEASE.md). |
+| Utiliser la bibliothèque stable ou la commande installée `parcimonia` | La démo ci-dessus, ou la wheel et les empreintes de la [version 0.5.3](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.3) ; suivre le [guide d'installation](docs/RELEASE.md). |
 | Explorer les sources récentes ou contribuer | Cloner la branche par défaut ; voir [Contribuer](#contribuer). `main` peut contenir des changements absents des archives stables. |
-| Essayer le plugin Codex local distinct | Suivre [Parcimonia Local](plugins/parcimonia-local/README.md). Sa version est 0.4.1 ; installer la bibliothèque ne l'installe ni ne l'active dans Codex. |
+| Essayer le plugin Codex local distinct | Suivre [Parcimonia Local](plugins/parcimonia-local/README.md). Sa version est 0.4.5 ; installer la bibliothèque ne l'installe ni ne l'active dans Codex. |
 
 **Compatibilité :** Python 3.10+ ; chemins d'installation Windows et Linux
 ci-dessus. La distribution Python reste `tiberium-ai` et les imports utilisent
@@ -142,7 +142,9 @@ Le JSON ci-dessus cible Codex local. [Configuration des hooks Codex](https://lea
 | Mémoire et observations | Capture/rejeu bornés avec preuves versionnées ; pas d'ingestion automatique de toutes les discussions | [Capture mémoire](docs/MEMORY_CAPTURE.md) |
 | Faisabilité | Contraintes booléennes bornées et réduction explicite vers 2-SAT | [Diagnostic](docs/FEASIBILITY_DIAGNOSTICS.md) |
 | Clients locaux texte/vision | Requêtes explicites et bornées ; qualité des modèles et disponibilité du matériel à évaluer localement | [Texte](docs/LOCAL_LLM_EUREKAI.md) · [Vision](docs/LOCAL_VISION.md) |
-| Relations d'assets similaires et complémentaires | Ajoutées sur `main` **après la 0.5.1** ; références déclarées, sans compatibilité géométrique certifiée | [Relations](docs/ASSET_RELATIONS.md) |
+| Relations d'assets similaires et complémentaires | Livrées dans la 0.5.2 ; références déclarées, sans compatibilité géométrique certifiée | [Relations](docs/ASSET_RELATIONS.md) |
+| Flux de preuves local | Checkpoints, deltas de dépôt, diffs Git et reçus pytest avec couverture optionnelle ; les preuves statiques restent distinctes de l'exécution des tests | [Flux de preuves](docs/EVIDENCE_WORKFLOW.md) |
+| Comparaison de plans séquentiels | Vérifier l'ordre des étapes, l'objectif et les limites dures avant de comparer temps, tokens, pic VRAM ou énergie des alternatives fournies | [Diagnostic](docs/FEASIBILITY_DIAGNOSTICS.md) |
 
 Les [notes détaillées sur les capacités et les preuves](docs/CAPABILITIES.md)
 conservent les limites par mécanisme, les expériences et les exemples Python.
@@ -204,7 +206,7 @@ Le [LoRA Parcimonia v3 LFM3-VL-2B](https://huggingface.co/zedgamer/parcimonia-lf
 - La confiance est déclarée et non calibrée. Un coût inconnu ne vaut pas zéro ;
   exigences non prises en charge et identifiants de route ambigus entraînent l'abstention.
 - La qualification des archives porte sur l'installation et le comportement
-  existant. Voir le [rapport de livraison](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.1)
+  existant. Voir le [rapport de livraison](https://github.com/zedarvates/parcimonia/releases/tag/v0.5.3)
   et le [plan de benchmark](docs/BENCHMARKS.md) pour les contrôles et questions ouvertes.
 - Un adaptateur configuré ou un test hors réseau réussi ne prouve pas qu'un
   modèle, GPU, service actif ou une session Codex native fonctionne chez vous.
