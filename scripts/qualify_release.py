@@ -195,8 +195,12 @@ def qualify(output, interpreters, wheelhouse):
             events = run(label + "-plugin-stdio", [python, "-I", "-B", plugin / "server.py"],
                          cwd=plugin, text="".join(json.dumps(r) + "\n" for r in requests))
             responses = [json.loads(line) for line in events.splitlines()]
+            expected_tools = {"parcimonia_local_plan", "parcimonia_local_hardware",
+                              "parcimonia_local_context", "parcimonia_local_observations",
+                              "parcimonia_local_screenshot_progress", "parcimonia_local_reconnect",
+                              "parcimonia_local_sequential_plans"}
             if ([r.get("id") for r in responses] != [1, 2, 3]
-                    or len(responses[1]["result"]["tools"]) != 3
+                    or {tool["name"] for tool in responses[1]["result"]["tools"]} != expected_tools
                     or responses[2]["result"].get("isError") is not False):
                 raise RuntimeError("Plugin stdio validation failed")
             content = json.loads(responses[2]["result"]["content"][0]["text"])
