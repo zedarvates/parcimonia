@@ -131,7 +131,7 @@ la continuité des observations ; il ne démontre pas encore combien de lectures
 ou recherches ont été évitées sur un travail indépendant.
 
 Le rafraîchissement final confirme six références inchangées et une documentation
-modifiée à relire (`docs/TASK_PREPARATION_PILOT.md`). Les deux notes conservent des
+modifiée à relire (`docs/archive/TASK_PREPARATION_PILOT.md`). Les deux notes conservent des
 sources inchangées, tout en restant rapportées et soumises à revue de portée.
 Les sept références utiles tiennent dans le paquet. Deux nouvelles suggestions
 de fichiers sont écartées par le plafond de 16 : ce compteur est visible pour

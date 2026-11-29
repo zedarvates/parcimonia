@@ -151,5 +151,5 @@ backend disponible sur les memes entrees, avec verification, corrections et cout
 de generation. Le corpus existant de signatures ne valide pas ces nouvelles familles.
 
 La preparation d'un premier lot reel et son formulaire hors ligne sont maintenant
-documentes dans [la revue des sources](SOURCE_TRIAGE_REVIEW.md). Les quatorze cas
+documentes dans [la revue des sources](../SOURCE_TRIAGE_REVIEW.md). Les quatorze cas
 gardent des labels vierges ; leur presence ne valide pas les jugements du pilote.

@@ -163,9 +163,9 @@ An optional local Tev1 transport now implements that boundary through Ollama.
 It is explicitly invoked, pins runtime and model identity, bounds the HTTP call,
 and keeps every decision advisory. A 24-case French corpus compares rules and
 captured decisions, with offline replay and no saving claim. No real model was
-evaluated for this integration. See [Tev1 local shadow](TEV1_SHADOW.md).
+evaluated for this integration. See [Tev1 local shadow](archive/TEV1_SHADOW.md).
 The paired comparator revalidates both captures, counts every failure and keeps
-total cost unknown. A [local run guide](TEV1_LOCAL_RUN.md) prepares execution
+total cost unknown. A [local run guide](archive/TEV1_LOCAL_RUN.md) prepares execution
 on an existing model server.
 
 A prompt-signature predictor is implemented: it reads an input and names what that

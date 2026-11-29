@@ -130,7 +130,7 @@ le rejeu avec provenance, la conservation JSON et les distributions arrondies ou
 invalides dans les deux adaptateurs. Aucun de ces tests ne charge de modèle ni
 n’appelle un service.
 
-L’analyse initiale reste dans `ANALYSE_CLEF_GEV_2026-10-07.md`. Les copies des fichiers
+L’analyse initiale reste dans `archive/ANALYSE_CLEF_GEV_2026-10-07.md`. Les copies des fichiers
 avant modification sont conservées dans `runs/contracts-20261007/before/`, ignoré
 par Git. Les résultats de validation et l’état de reprise sont consignés après
 les vérifications.

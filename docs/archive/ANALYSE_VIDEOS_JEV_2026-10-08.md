@@ -56,8 +56,8 @@ des priorites evolutives. Cela justifie une cascade sensible au contexte.
 
 | Besoin | Base locale verifiee | Limite actuelle |
 | --- | --- | --- |
-| Questions typees, etat structure, calibration | `reflex.py`, `decision_json.py`, `provider_answers.py`, [contrats](DECISION_CONTRACTS.md) | La calibration doit correspondre a la question, au lot, au backend et a sa version ; qualite hors domaine a mesurer |
-| Selection de skills, classement de fichiers, revue, feedback | `agent_recipes/recipes.py`, [recettes](AGENT_RECIPES.md) | Propositions bornees ; leur verificateur structurel ne prouve pas la pertinence semantique |
+| Questions typees, etat structure, calibration | `reflex.py`, `decision_json.py`, `provider_answers.py`, [contrats](../DECISION_CONTRACTS.md) | La calibration doit correspondre a la question, au lot, au backend et a sa version ; qualite hors domaine a mesurer |
+| Selection de skills, classement de fichiers, revue, feedback | `agent_recipes/recipes.py`, [recettes](../AGENT_RECIPES.md) | Propositions bornees ; leur verificateur structurel ne prouve pas la pertinence semantique |
 | Cascade avec contexte et budgets | `task_context.py`, `signature_cascade.py`, `cascade_resources.py` | Le contexte controle la preparation ; le predicteur recoit encore le prompt historique seul |
 | Cache et dedoublonnage | `agent_recipes/cache.py`, audit des skills, normalisation du corpus | Reutilisation exacte ; pas une preuve de redondance semantique entre deux informations |
 | Navigateur | `agent_recipes/browser.py`, adaptateur distinct `webbrain.py` | BrowserRunner offre click/focus et callbacks ; pas un driver navigateur installe ni un parcours de saisie complet |

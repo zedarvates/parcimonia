@@ -110,7 +110,7 @@ catalog = ExecutionCatalog(record["catalog_version"], record["profiles"])
 
 **Statut :** implémenté localement ; une capture du plugin installé a été
 importée et un appel natif distinct vérifié. Voir
-[la qualification réelle](../wiki/REPRISE_MCP_REEL_2026-11-02.md).
+[la qualification réelle](../wiki/journals/REPRISE_MCP_REEL_2026-11-02.md).
 Une capture et un appel réussis ne fournissent aucune attestation générale d'effets.
 
 **Contexte :** les profils et attestations existaient, sans pont de découverte

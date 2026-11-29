@@ -72,7 +72,7 @@ network I/O: with no transport the capture is a typed `unavailable`, not an exce
 That injection point is the only piece a real call still needs, which is why one
 authorized call can become a committed fixture instead of a demonstration.
 
-The optional [Tev1 local transport](TEV1_SHADOW.md) supplies a bounded HTTP
+The optional [Tev1 local transport](archive/TEV1_SHADOW.md) supplies a bounded HTTP
 implementation. Its timed capture method keeps provider concentration out of
 the calibration gate and applies the existing decision clock. It is never
 selected or called automatically.

@@ -8,7 +8,7 @@ Ces priorités n'activent aucune route et ne promettent pas d'économie.
 
 | Priorité | Axe et connexion | Existant à réutiliser | Livraison et critère de sortie |
 | --- | --- | --- | --- |
-| P0 | Catalogue MCP → profils d'exécution | `execution_profiles.py`, attestations, filtres | [Importeur livré](MCP_CATALOG.md), puis [trois outils réels importés et un outil relu](../wiki/REPRISE_MCP_REEL_2026-11-02.md). Les attestations générales restent séparées |
+| P0 | Catalogue MCP → profils d'exécution | `execution_profiles.py`, attestations, filtres | [Importeur livré](MCP_CATALOG.md), puis [trois outils réels importés et un outil relu](../wiki/journals/REPRISE_MCP_REEL_2026-11-02.md). Les attestations générales restent séparées |
 | P0 | Observabilité → comparaison jusqu'au résultat vérifié | `measurement.py`, `observations.py`, vérificateurs | Tâche indépendante préenregistrée, baseline et candidat sur la même entrée ; mesurer préparation, démarrage, exécution, vérification et échecs. Les absences de métriques restent nulles |
 | P1 | Graphe de preuves → contexte utile et complémentaire | `task_followup.py`, `re_investigation.py`, relations d'assets | Adaptateur explicite source/test/preuve/complément. Sur une tâche tenue à part, retrouver les fichiers utiles omis et signaler les preuves périmées |
 | P1 | Runtime local → identité, file et résidence des modèles | Clients locaux, profils et budgets | Un fournisseur versionné, avec attente, chargement, destination et indisponibilité observés. Une destination inconnue interdit une qualification locale |
@@ -62,7 +62,7 @@ qualité des modèles, ni les économies en production, ni un serveur tiers rée
 sans modification des gardes. Les exécutables déjà installés avec Shotcut passent
 les 20 tests natifs ; la suite complète atteint 4 216 réussites, 6 skips et
 34 sous-tests réussis. Les démonstrations proposent désormais un choix explicite
-des deux outils. [Preuves et reproduction](../wiki/REPRISE_NATIVE_MEDIA_2026-11-02.md).
+des deux outils. [Preuves et reproduction](../wiki/journals/REPRISE_NATIVE_MEDIA_2026-11-02.md).
 Les résultats suivants restent ceux de la première campagne.
 
 Le groupe ciblé de 92 tests passe. La suite complète depuis la racine termine

@@ -46,7 +46,7 @@ vérifié. La vidéo ne suffit pas à conclure que le GRPO est inutile en géné
 
 Voir [contrats](../DECISION_CONTRACTS.md),
 [cascade](../CONTEXT_SIGNATURE_CASCADE.md) et
-[pilote local](../LOCAL_DECISION_PILOT.md). Les résultats de six cas du pilote
+[pilote local](../archive/LOCAL_DECISION_PILOT.md). Les résultats de six cas du pilote
 sont des observations historiques limitées. Les demandes privées non annotées
 ne doivent pas être transformées en vérité terrain par leurs prédictions.
 

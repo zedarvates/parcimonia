@@ -163,7 +163,7 @@ fail closed. Provider concentration is discarded and all results remain advisory
 offline replay on 24 authored French cases. It counts every failed attempt,
 keeps missing resources unknown, and never claims total savings. Tests use a
 simulated HTTP server; no real model has been evaluated here. See
-[Tev1 local shadow](TEV1_SHADOW.md) for limits and commands.
+[Tev1 local shadow](archive/TEV1_SHADOW.md) for limits and commands.
 
 ## WebBrain MCP
 
