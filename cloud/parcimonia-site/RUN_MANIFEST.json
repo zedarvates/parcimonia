@@ -1,0 +1,20 @@
+{
+  "date": "2026-10-08",
+  "site_project_id": "appgprj_6ac72ab166c0819187d26f2f7da84eb0",
+  "space_id": "page_space_92131711ad248191993a60d348de043f",
+  "space_root_page_id": "page_6ac72c5e67c0819180d39a46b57b1d9a",
+  "documentation_page_id": "page_6ac72cfe0bf88191bc9cd91e9b7a2472",
+  "audience": "private",
+  "local_check_status": "passed",
+  "python_parity_cases": 37,
+  "node_tests": 9,
+  "worker_artifact_validation": "passed",
+  "local_http_status": 200,
+  "browser_ui_verification": "not_completed_browser_timeout",
+  "publication_status": "not_started_awaiting_explicit_commit_authorization",
+  "proposed_commit_message": "Update Site source",
+  "plugin_status": "not_provisioned_not_connected",
+  "local_source_path": "C:/TiberiumAI/cloud/parcimonia-site",
+  "source_scope": "new_dedicated_cloud_site_only",
+  "credentials_persisted": false
+}

@@ -1,6 +1,6 @@
 # Revue des sources reelles : attention et nouveaute
 
-Increment du 8 octobre 2026, apres le [pilote synthetique](SOURCE_TRIAGE_PILOT.md).
+Increment du 8 octobre 2026, apres le [pilote synthetique](archive/SOURCE_TRIAGE_PILOT.md).
 Il prepare une revue humaine hors reseau, avec captures verifiees et labels
 vierges, puis controle les conditions d'une comparaison tenue a l'ecart.
 

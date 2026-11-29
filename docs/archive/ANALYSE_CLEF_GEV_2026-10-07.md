@@ -3,7 +3,7 @@
 **Statut : proposition d’architecture et d’expériences. Date : 7 octobre 2026.**
 
 Mise à jour : le premier incrément de correction des contrats a été réalisé
-après cette analyse ; voir [les contrats et leur migration](DECISION_CONTRACTS.md).
+après cette analyse ; voir [les contrats et leur migration](../DECISION_CONTRACTS.md).
 Les constats ci-dessous décrivent l’état observé avant cette correction.
 
 La priorité est de fiabiliser les contrats, la sémantique des champs et la

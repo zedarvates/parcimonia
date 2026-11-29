@@ -169,7 +169,8 @@ def _identifier(value: object) -> str:
 
 
 def _request(model: str, messages: list[dict[str, Any]], max_tokens: int, temperature: float,
-             *, request_schema_version: int = 1) -> bytes:
+             *, request_schema_version: int = 1,
+             response_schema: dict[str, Any] | None = None) -> bytes:
     _identifier(model)
     if type(max_tokens) is not int or not 1 <= max_tokens <= 8192:
         raise ValueError("max_tokens must be an integer in [1, 8192].")
@@ -177,10 +178,18 @@ def _request(model: str, messages: list[dict[str, Any]], max_tokens: int, temper
             or not math.isfinite(temperature)):
         raise ValueError("temperature must be finite and in [0, 2].")
     _validate_messages(messages, request_schema_version)
-    data = json.dumps({
+    payload = {
         "model": model, "messages": messages, "max_tokens": max_tokens,
         "temperature": temperature, "stream": False,
-    }, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    }
+    if response_schema is not None:
+        if not isinstance(response_schema, dict) or response_schema.get("type") != "object":
+            raise ValueError("response_schema must describe a JSON object.")
+        payload["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {"name": "parcimonia_local_result", "strict": True, "schema": response_schema},
+        }
+    data = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
     limit = MAX_TEXT_REQUEST_BYTES if request_schema_version == 1 else MAX_VISION_REQUEST_BYTES
     if len(data) > limit:
         raise ValueError(f"request exceeds {limit} UTF-8 bytes.")
@@ -232,6 +241,7 @@ def chat_completion(
     max_tokens: int = 1024, temperature: float = 0.0, timeout: float = 180.0,
     max_response_bytes: int = 1048576,
     request_schema_version: int = 1,
+    response_schema: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Perform at most one POST with an absolute I/O deadline and bounded body.
 
@@ -239,13 +249,14 @@ def chat_completion(
     The result records server-reported usage only; missing usage stays unknown.
     Timeout does not prove that inference stopped on the server. No automatic
     fallback or retry is performed, including after uncertain delivery.
+    A response schema requests server-side constraints. Callers verify the body.
     """
     timeout = _positive_number(timeout, "timeout", 600)
     if type(max_response_bytes) is not int or not 1 <= max_response_bytes <= 4194304:
         raise ValueError("max_response_bytes must be an integer in [1, 4194304].")
     scheme, host, port, origin = _endpoint(base_url, allow_lan)
     data = _request(model, messages, max_tokens, temperature,
-                    request_schema_version=request_schema_version)
+                    request_schema_version=request_schema_version, response_schema=response_schema)
     result: dict[str, Any] = {
         "kind": "local_completion", "schema_version": 1, "origin": origin,
         "requested_model": model, "response_model": None, "status": "unreachable",
@@ -298,6 +309,8 @@ def chat_completion(
         sock.settimeout(max(0.000001, deadline - time.monotonic()))
         if scheme == "https":
             sock.do_handshake()
+        if expired.is_set() or time.monotonic() >= deadline:
+            raise TimeoutError
         sock.settimeout(max(0.000001, deadline - time.monotonic()))
         result["inference_attempted"] = True
         connection.request("POST", "/v1/chat/completions", body=data, headers={
@@ -343,8 +356,11 @@ def chat_completion(
         error = "timeout" if expired.is_set() else "invalid_response"
         result.update(status=error, error_type=error)
     except OSError:
-        result.update(status="timeout" if expired.is_set() else "unreachable",
-                      error_type="timeout" if expired.is_set() else "connection_failed")
+        # The socket can report an error before the timer thread is scheduled.
+        # The absolute deadline remains authoritative in that race.
+        timed_out = expired.is_set() or time.monotonic() >= deadline
+        result.update(status="timeout" if timed_out else "unreachable",
+                      error_type="timeout" if timed_out else "connection_failed")
     finally:
         if watchdog is not None:
             watchdog.cancel()

@@ -13,6 +13,7 @@ import sys
 from ..reflex import InjectedReflexBackend
 from .._version import __version__
 from ..registry import _reject_constant, _reject_duplicate_keys
+from .. import defense_review
 from .benchmark import compare_pipelines
 from .browser import BrowserRunner, BrowserSnapshot, Control
 from .catalog import SkillCatalog
@@ -54,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--version", action="version", version=f"Parcimonia {__version__}")
     p.add_argument("recipe", choices=["index", "usage", "audit-skills", "skill", "rank",
                    "compact", "review", "rules", "requirements", "feedback", "browser", "compare",
-                   "attention", "novelty", "source-search"])
+                   "attention", "novelty", "source-search", "defense-review", "release-inventory"])
     p.add_argument("--input", type=Path, help="JSON file; otherwise read stdin")
     p.add_argument("--db", type=Path, help="explicit local SQLite path for skill operations")
     p.add_argument("--answers", type=Path, help="normalized recorded Reflex answers (offline)")
@@ -72,6 +73,13 @@ def main(argv: list[str] | None = None) -> int:
         data = _read_json(args.input)
         if not isinstance(data, dict):
             raise ValueError("input must be an object")
+        if args.recipe in {"defense-review", "release-inventory"}:
+            if args.answers or args.allow_network:
+                raise ValueError("defense recipes are offline")
+            run = defense_review.review if args.recipe == "defense-review" else defense_review.inventory
+            result = run(**data)
+            print(json.dumps({"result": result, "calls": 0}, ensure_ascii=False, allow_nan=False))
+            return 0
         if args.answers and args.allow_network:
             raise ValueError("choose offline answers or network")
         backend = None

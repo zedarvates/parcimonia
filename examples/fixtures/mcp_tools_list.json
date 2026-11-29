@@ -1,0 +1,15 @@
+{
+  "tools": [
+    {
+      "name": "search_notes",
+      "description": "Synthetic example: search a declared collection of notes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {"query": {"type": "string"}},
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    }
+  ]
+}

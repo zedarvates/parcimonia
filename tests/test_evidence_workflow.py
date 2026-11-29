@@ -1,5 +1,6 @@
 from hashlib import sha256
 import json
+import os
 import subprocess
 
 import pytest
@@ -133,6 +134,12 @@ def test_unrecognized_log_keeps_short_source_and_discloses_long_unknown_format(t
 
 
 def test_resume_rechecks_membership_after_git_index_changes(checkout, tmp_path, monkeypatch):
+    # The index binding is deliberately refused while any ambient GIT_* override
+    # (e.g. GIT_LFS_PATH from a host installation) can influence Git. Clear
+    # them so this test exercises the binding optimization deterministically
+    # on every host instead of the fallback path.
+    for key in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(key, raising=False)
     saved = tmp_path / "checkpoint.json"
     flow.checkpoint(checkout, ["calc.py"], [], saved)
     original = flow.tracked

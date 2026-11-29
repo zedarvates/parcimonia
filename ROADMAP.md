@@ -2,6 +2,12 @@
 
 ## Current checkpoint
 
+The [November 2 development axes](docs/AXES_ET_LIENS_2026-11-02.md) prioritize
+MCP catalogue provenance, independent end-to-end comparisons and useful-file
+continuity. An [offline MCP catalogue importer](docs/MCP_CATALOG.md) now bridges
+captured tool descriptors to execution profiles with unknown facets. Real server
+qualification and host attestations remain separate gates.
+
 An opt-in [diagnostic prototype](docs/FEASIBILITY_DIAGNOSTICS.md) now checks
 Boolean contradictions, observed blockers and missing prerequisites, alongside
 three advisory Python stability patterns. Next: independently labelled project

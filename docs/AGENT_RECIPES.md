@@ -159,7 +159,7 @@ saving; use the existing canonical benchmark chain for that gate.
 ## Sources
 
 The additional attention and novelty recipes, bounded local source search and
-recoverable fixture pilot are documented in [Source triage](SOURCE_TRIAGE_PILOT.md).
+recoverable fixture pilot are documented in [Source triage](archive/SOURCE_TRIAGE_PILOT.md).
 Their structural verifier is separately versioned; the nine-route manifest above
 retains its existing contract.
 

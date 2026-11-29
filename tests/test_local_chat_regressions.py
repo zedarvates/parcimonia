@@ -7,11 +7,67 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
+
+import pytest
 
 from tiberium_ai.local_chat import chat_completion
+import tiberium_ai.local_chat as local_chat
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize("elapsed, expected", [(0.5, "unreachable"), (1.0, "timeout"), (1.5, "timeout")])
+def test_tls_transport_error_obeys_deadline_before_watchdog_runs(monkeypatch, elapsed, expected):
+    now = [100.0]
+    # A delayed timer callback must not turn an expired request into a new
+    # connection failure; a failure before the deadline must remain distinct.
+    monkeypatch.setattr(local_chat, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(threading, "Timer", lambda *args, **kwargs: SimpleNamespace(
+        daemon=False, start=lambda: None, cancel=lambda: None,
+    ))
+    client, peer = socket.socketpair()
+    with client, peer:
+        monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: client)
+
+        def failed_handshake(*args, **kwargs):
+            now[0] += elapsed
+            raise ConnectionAbortedError("private transport error")
+
+        monkeypatch.setattr(ssl.SSLSocket, "do_handshake", failed_handshake)
+        result = chat_completion(model="fixture", messages=[{"role": "user", "content": "test"}],
+                                 base_url="https://127.0.0.1:1234", timeout=1)
+    assert result["status"] == expected
+    assert result["error_type"] == ("timeout" if expected == "timeout" else "connection_failed")
+    assert result["inference_attempted"] is False
+    assert result["content"] is None and result["retries"] == 0
+    assert "private transport error" not in json.dumps(result)
+
+
+def test_expired_tls_handshake_never_submits_inference(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(local_chat, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(threading, "Timer", lambda *args, **kwargs: SimpleNamespace(
+        daemon=False, start=lambda: None, cancel=lambda: None,
+    ))
+    client, peer = socket.socketpair()
+    with client, peer:
+        monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: client)
+
+        def completed_handshake(*args, **kwargs):
+            now[0] += 1.0
+
+        def forbidden_request(*args, **kwargs):
+            pytest.fail("An expired handshake must not submit a POST")
+
+        monkeypatch.setattr(ssl.SSLSocket, "do_handshake", completed_handshake)
+        monkeypatch.setattr(local_chat.http.client.HTTPSConnection, "request", forbidden_request)
+        result = chat_completion(model="fixture", messages=[{"role": "user", "content": "test"}],
+                                 base_url="https://127.0.0.1:1234", timeout=1)
+    assert result["status"] == result["error_type"] == "timeout"
+    assert result["inference_attempted"] is False
+    assert result["content"] is None and result["retries"] == 0
 
 
 def test_tls_deadline_during_handshake_is_a_sanitized_timeout(monkeypatch):

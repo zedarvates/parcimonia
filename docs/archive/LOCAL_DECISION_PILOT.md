@@ -146,10 +146,10 @@ est 3,62 Go et son pic 3,98 Go, Python et runtime inclus. Le chargement depuis
 le cache prend environ 71,2 secondes, la mediane apres le premier cas 7,66 s.
 Ces timings viennent d'un seul essai, sur une machine deja occupee.
 
-Pour borner les buffers, Jeff traite une question par forward pass, soit onze
-passes par cas ; Laya traite les onze questions ensemble. La comparaison
-porte donc sur **ces integrations completes**, pas sur un debit intrinseque
-des architectures. Aucun GPU ni service HTTP n'a ete lance. Les poids ont ete
+Dans cet essai, Jeff traitait une question par passage, soit onze passages par
+cas. Laya traitait les onze questions ensemble. Les mesures portent sur les
+intégrations complètes, avec leurs réglages respectifs. Aucun GPU ni service
+HTTP n'a ete lance. Les poids ont ete
 telecharges auparavant ; l'execution a eu lieu avec le Hub et Transformers
 en mode hors reseau. Les sommes de controle des dix fichiers telecharges
 ont ete verifiees par `hf cache verify` ; les 27 fichiers de presentation
@@ -205,3 +205,67 @@ empechent sa promotion actuelle comme remplacant general.
 Sources reverifiees le 3 octobre 2026 :
 [runtime officiel fige](https://github.com/firelex/jeff/tree/d0173b4ee317a46dee031421b713f3fc5f868cfe),
 [checkpoint Qwen 0.8B fige](https://huggingface.co/mstrasser/Jeff-Qwen3.5-0.8B/tree/51552f39a943d62e8387c4ea5e17026a1408729f).
+
+### Lots de questions Jeff
+
+Le pilote accepte `--jeff-question-batch-size` de 1 à 8 avec `--jeff`.
+La valeur par défaut est 1 pour conserver le profil mémoire initial. Avec
+une taille de 4, les onze questions d'une tâche sont traitées en trois lots
+de 4, 4 et 3. Chaque question conserve son texte, ses options et sa réponse
+typée. Le traitement reste consultatif.
+
+Pour comparer deux tailles, exécuter les commandes Jeff ci-dessus dans des
+processus distincts, avec les mêmes révisions et deux fichiers `--output`.
+Les traces indiquent `forward_passes`, `question_batch_size` et le nombre de
+tokens d'entrée hors padding. Comparer la latence, les décisions acceptées,
+les abstentions et le pic mémoire du processus. Un lot plus grand peut
+augmenter la consommation de mémoire. Son identité de calibration inclut
+la taille du lot pour garder les mesures associées à leur configuration.
+
+Sur Odin, un essai CPU hors ligne a comparé les tailles 1 et 4 sur les six
+cas français ci-dessus et leurs 66 questions. Les deux variantes lisent
+6 783 tokens hors padding et produisent les mêmes décisions après filtrage
+(quatre types corrects acceptés et deux abstentions). L'écart maximal de
+probabilité est de 0,000002. La précision et le rappel des champs sont nuls
+dans cet essai.
+
+| Taille de lot | Passages par cas | Latence médiane par cas | Pic mémoire du processus |
+| --- | ---: | ---: | ---: |
+| 1 | 11 | 5,59 s | 4,02 Go |
+| 4 | 3 | 5,79 s | 4,13 Go |
+
+Chaque taille a été exécutée une fois dans un processus distinct sur une
+machine partagée. La latence exclut le chargement. La taille 1 reste le
+réglage par défaut au vu de ces mesures.
+
+### Threads CPU de Jeff sur Odin
+
+Sur le Ryzen 9 5950X d'Odin, le SDK Jeff 0.2.0 initialise PyTorch à 8 threads.
+Le benchmark a gardé le checkpoint, le SDK, les six cas français et un lot
+d'une question. Chaque configuration a tourné dans un processus distinct avec
+un échauffement et deux passages mesurés sur les six cas. Les médianes
+par cas excluent le chargement et l'échauffement.
+
+| Réglage | Threads observés après chargement | Latence médiane |
+| --- | ---: | ---: |
+| Défaut SDK | 8 | 4,23 s |
+| 1 | 1 | 15,47 s |
+| 2 | 2 | 10,51 s |
+| 4 | 4 | 5,89 s |
+| 8 explicites | 8 | 5,69 s |
+| 16 | 16 | 8,51 s |
+| 32 | 32 | 9,13 s |
+
+Chaque passage a reproduit les décisions sur les 66 questions, ainsi que
+les quatre types corrects acceptés et les deux abstentions du pilote. L'écart
+maximal de probabilité est de 0,0000021. L'écart de latence entre les deux
+processus à 8 threads montre la variabilité des mesures sur la machine
+partagée.
+
+La confirmation a alterné 8, 4, 4, puis 8 threads avec le même modèle chargé
+et un échauffement avant chaque série de six cas. Les deux séries à 8 threads
+ont été plus rapides. La médiane regroupée est de **4,49 s à 8 threads** et
+de **6,52 s à 4 threads**, soit **31 % de latence en moins**. Les décisions
+et les abstentions sont stables dans les quatre séries. Le pilote Odin
+retient **8 threads, le réglage du SDK, avec un lot d'une question**. Le
+résultat vaut pour ce checkpoint, ce runtime CPU et ce corpus.

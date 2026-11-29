@@ -53,6 +53,10 @@ ALIASES = {
 }
 
 
+class DocumentHashMismatch(ValueError):
+    """Supplied document bytes differ from their declared SHA-256."""
+
+
 def terms(text):
     text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
     text = unicodedata.normalize("NFKD", text).casefold()
@@ -91,7 +95,7 @@ def validate_documents(documents):
         if len(raw) > MAX_FILE_BYTES or total > MAX_TOTAL_BYTES:
             raise ValueError("Document byte budget exceeded")
         if hashlib.sha256(raw).hexdigest() != document["content_sha256"]:
-            raise ValueError("Document hash mismatch")
+            raise DocumentHashMismatch("Document hash mismatch")
     return total
 
 

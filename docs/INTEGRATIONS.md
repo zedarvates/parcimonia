@@ -22,6 +22,13 @@ Model identity and quantization are execution evidence.
 ## MCP / CLI
 Expose MCP servers and CLI commands as typed capabilities when possible.
 
+An explicit [offline MCP catalogue import](MCP_CATALOG.md) now converts bounded
+`tools/list` result captures into existing execution profiles. Descriptors and
+annotations remain untrusted; effects, locality and availability stay unknown
+until separately qualified. Import does not connect to or invoke a server.
+See the [current development axes](AXES_ET_LIENS_2026-11-02.md) for proposed links
+to telemetry, context evidence and local providers.
+
 ## Multi-machine execution
 Future route costs may include GPU availability, model residency, transfer overhead, machine health, queue latency and privacy locality.
 
@@ -156,7 +163,7 @@ fail closed. Provider concentration is discarded and all results remain advisory
 offline replay on 24 authored French cases. It counts every failed attempt,
 keeps missing resources unknown, and never claims total savings. Tests use a
 simulated HTTP server; no real model has been evaluated here. See
-[Tev1 local shadow](TEV1_SHADOW.md) for limits and commands.
+[Tev1 local shadow](archive/TEV1_SHADOW.md) for limits and commands.
 
 ## WebBrain MCP
 

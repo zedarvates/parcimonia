@@ -5,9 +5,13 @@ utiles, sans exécuter la tâche proposée ni appeler de modèle. La préparatio
 produit un paquet compact, un audit complet et un index réutilisable.
 
 Pour noter quels fichiers ont été utiles, ajouter les manquants et conserver le
-contexte pour l'étape suivante, voir [utilité et continuité](FILE_USEFULNESS_AND_FOLLOWUP.md).
+contexte pour l'étape suivante, voir [utilité et continuité](../FILE_USEFULNESS_AND_FOLLOWUP.md).
 Ces observations sont les indicateurs prioritaires ; les millisecondes du
 préparateur restent secondaires.
+
+Pour chercher les sources en dehors de cet inventaire, voir la
+[recherche de preuves dans tout le dépôt](../REPOSITORY_EVIDENCE.md).
+Elle sépare code, tests et documentation et signale les lacunes détectées.
 
 ## Utilisation immédiate
 
@@ -63,7 +67,7 @@ La v2 contient **28 fiches** après l'essai réel : indexation, paquet de travai
 validation de politique et CLI de préparation ont été ajoutés avec leurs sources
 et tests. La CLI déclare des écritures et reste dans la file de revue sous une
 politique de lecture seule. Ce correctif vient du constat que la v1 omettait ses
-propres fichiers de préparation. Voir [l'essai réel](REAL_TASK_POLICY_TRIAL.md).
+propres fichiers de préparation. Voir [l'essai réel](../REAL_TASK_POLICY_TRIAL.md).
 
 La v3 porte l'inventaire à **30 fiches** avec `files.review` et `task.continue`,
 leurs sources, tests et CLI. Elles permettent de préparer les étapes suivantes

@@ -7,6 +7,28 @@ import sys
 MAX_MESSAGE = 1024 * 1024
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
+# Fixed diagnostics only: never expose exception messages, source text or paths.
+_DIAGNOSTICS = {
+    "document_hash_mismatch": ("invalid_input",
+        "Document content does not match the supplied SHA-256.",
+        "reread_document_and_recompute_sha256", "Re-read the document and recompute its SHA-256."),
+    "invalid_arguments": ("invalid_input", "Invalid tool arguments.",
+        "check_tool_input_schema", "Check the arguments against the tool input schema."),
+    "local_resource_unavailable": ("unavailable", "A local resource could not be accessed.",
+        "check_local_resource", "Check local resource availability and access rights."),
+    "tool_execution_failed": ("failed", "The local tool failed during execution.",
+        "inspect_tool_implementation", "Review the tool implementation and its local diagnostics."),
+}
+
+
+class ToolInputError(ValueError):
+    """Allowlisted input diagnosis from a tool adapter, without caller text."""
+    def __init__(self, code):
+        if type(code) is not str or code not in ("document_hash_mismatch", "invalid_arguments"):
+            raise ValueError("Unknown tool input error code")
+        self.code = code
+        super().__init__(code)
+
 
 def dumps(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -40,6 +62,17 @@ class Server:
         self.initialized = False
         self.ready = False
         self.protocol = None
+
+    def _tool_error(self, code):
+        status, message, action, hint = _DIAGNOSTICS[code]
+        value = {"schema": "parcimonia.mcp-tool-error/v1", "status": status,
+                 "code": code, "message": message, "action": action,
+                 "retryable": False, "auto_act_allowed": False}
+        result = {"content": [{"type": "text", "text": f"{message} [{code}] {hint}"}],
+                  "isError": True}
+        if self.protocol in PROTOCOLS[:2]:
+            result["structuredContent"] = value
+        return result
 
     def handle(self, request):
         error = lambda code, msg, ident=None: {
@@ -93,12 +126,26 @@ class Server:
                 if not isinstance(args, dict):
                     raise ValueError("Object arguments required")
                 value = self.dispatch[params["name"]](args)
-                result = {"content": [{"type": "text", "text": dumps(value)}], "isError": False}
-                if self.protocol in PROTOCOLS[:2]:
-                    result["structuredContent"] = value
-            except (ValueError, TypeError, KeyError, OSError, OverflowError, RecursionError):
-                result = {"content": [{"type": "text", "text": "Invalid input or unavailable local capacity"}],
-                          "isError": True}
+            except ToolInputError as exc:
+                result = self._tool_error(exc.code)
+            except ValueError:
+                result = self._tool_error("invalid_arguments")
+            except OSError:
+                result = self._tool_error("local_resource_unavailable")
+            except (TypeError, KeyError, OverflowError, RecursionError):
+                result = self._tool_error("tool_execution_failed")
+            else:
+                # A malformed tool result is an implementation failure, not an
+                # invalid caller argument or unavailable hardware capacity.
+                try:
+                    serialized = dumps(value)
+                    serialized.encode("utf-8")
+                except (ValueError, TypeError, KeyError, OSError, OverflowError, RecursionError):
+                    result = self._tool_error("tool_execution_failed")
+                else:
+                    result = {"content": [{"type": "text", "text": serialized}], "isError": False}
+                    if self.protocol in PROTOCOLS[:2]:
+                        result["structuredContent"] = value
         else:
             return error(-32601, "Method not found", ident)
         envelope = {"jsonrpc": "2.0", "id": ident, "result": result}

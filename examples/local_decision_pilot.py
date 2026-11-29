@@ -12,7 +12,7 @@ from statistics import median
 from time import perf_counter
 
 from tiberium_ai.laya_backend import LayaBackend
-from tiberium_ai.jeff_backend import JeffBackend
+from tiberium_ai.jeff_backend import MAX_QUESTION_BATCH_SIZE, JeffBackend
 from tiberium_ai.signature_backends import KnnSignatureBackend, VerbFrameSignatureBackend, memory_from_cases
 from tiberium_ai.signature_corpus import aligned_cases, example_schema, paraphrase_cases
 from tiberium_ai.task_signature import RuleBasedSignatureBackend, calibrate_signatures
@@ -117,6 +117,9 @@ def main(argv=None):
     parser.add_argument("--jeff", action="store_true", help="load cached pinned Jeff Qwen 0.8B on CPU")
     parser.add_argument("--jeff-revision", help="immutable Jeff checkpoint SHA")
     parser.add_argument("--jeff-runtime-revision", help="immutable installed Jeff SDK git SHA")
+    parser.add_argument("--jeff-question-batch-size", type=int,
+                        choices=range(1, MAX_QUESTION_BATCH_SIZE + 1),
+                        help="questions per Jeff forward pass (default: 1)")
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     args = parser.parse_args(argv)
     if args.laya and not args.revision:
@@ -127,6 +130,8 @@ def main(argv=None):
         parser.error("run neural arms in separate processes to keep memory measurements comparable")
     if args.jeff and args.device != "cpu":
         parser.error("the Jeff pilot supports CPU only")
+    if args.jeff_question_batch_size is not None and not args.jeff:
+        parser.error("--jeff-question-batch-size requires --jeff")
     schema = example_schema()
     training = aligned_cases()
     cases = tuple(c for c in paraphrase_cases() if c.case_id in FRENCH_IDS)
@@ -169,11 +174,13 @@ def main(argv=None):
         try:
             backend = JeffBackend.load(revision=args.jeff_revision,
                                        runtime_revision=args.jeff_runtime_revision,
-                                       allow_load=True, max_calls=len(cases))
+                                       allow_load=True, max_calls=len(cases),
+                                       question_batch_size=args.jeff_question_batch_size or 1)
             load_ms = (perf_counter() - before) * 1000
             row = run_arm(backend.backend_id, backend, cases, schema, args.jeff_revision)
             row.update(load_ms=load_ms, runtime_version=backend.runtime_version,
                        runtime_revision=backend.runtime_revision, model=backend.model,
+                       backend_version=backend.backend_version,
                        device_actual=backend.device, device_requested="cpu",
                        process_memory_before_load=memory_before, process_memory_after_inference=process_memory(),
                        packages={name: package_version(name) for name in
@@ -182,6 +189,7 @@ def main(argv=None):
             row = {"arm": JeffBackend.backend_id, "status": "unavailable",
                    "revision": args.jeff_revision, "runtime_revision": args.jeff_runtime_revision,
                    "error_type": type(exc).__name__}
+        row["question_batch_size"] = args.jeff_question_batch_size or 1
         report["arms"].append(row)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")

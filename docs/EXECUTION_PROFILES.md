@@ -1,6 +1,6 @@
 # Domaines et profils d'exécution versionnés
 
-Application locale utilisable : [préparation des tâches de développement](TASK_PREPARATION_PILOT.md).
+Application locale utilisable : [préparation des tâches de développement](archive/TASK_PREPARATION_PILOT.md).
 
 Incrément du 20 octobre 2026. `execution_profiles.py` fournit un catalogue
 indépendant et versionné pour les outils, skills et mécanismes. Les adaptateurs

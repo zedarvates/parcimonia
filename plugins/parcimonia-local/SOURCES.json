@@ -7,12 +7,16 @@
   "_vendor/mcp_runtime.py": {
     "source": "skills/local_compute/mcp_runtime.py",
     "project": "botte-secrete",
-    "sha256": "5f494c4fda8b2858880a6d740b367b9b701f7a79e8cc0ab91a47c5af9af23577"
+    "sha256": "f2913542bdc84bfd56a92a1361016b17962648170116ac50bd6cc707fc35b6b9",
+    "upstream_sha256": "5f494c4fda8b2858880a6d740b367b9b701f7a79e8cc0ab91a47c5af9af23577",
+    "local_modifications": [
+      "Allowlisted input diagnostics; separate invalid input, inaccessible resources and tool execution failures without reflecting exception messages."
+    ]
   },
   "_vendor/context_selection.py": {
     "source": "src/tiberium_ai/context_selection.py",
     "project": "parcimonia",
-    "sha256": "82675cac8017335a9c57af4adfb39306ff55924a9a2ec2b3ceb8baf4b61f8535"
+    "sha256": "e9765dc4e1fb05cef488c6291c36dc921805f30f3521c722f982d831037410ac"
   },
   "_vendor/compute_advisor.py": {
     "source": "src/tiberium_ai/local_compute.py",
@@ -23,5 +27,15 @@
     "source": "src/tiberium_ai/observation_review.py",
     "project": "parcimonia",
     "sha256": "be4cda2c94cc80ecee79813567b757c000cfbeabd60946966a9f368f9d00bc16"
+  },
+  "_vendor/scoring_decisions.py": {
+    "source": "src/tiberium_ai/screenshot_scoring.py (decision subset); src/tiberium_ai/screenshot_calibration.py (review); src/tiberium_ai/verification.py (canonical hash)",
+    "project": "parcimonia",
+    "sha256": "9fd7ec96213bec7405d497c89dd0c52adeacf70bbe0e222d2a799844fab93a99",
+    "source_sha256": {
+      "src/tiberium_ai/screenshot_scoring.py": "1deb9eef9976f635adce45e1f462a9fe26989227c77fcd005cb6df3fb1b97f4e",
+      "src/tiberium_ai/screenshot_calibration.py": "1e5be5d6d232e9e60feb8991ac35486e6b1f28ee53a4c0290d74ec474b13a45f",
+      "src/tiberium_ai/verification.py": "67380fca6de92eadf62e658c190870547887bb0246e341c5d5f8c21f77621440"
+    }
   }
 }

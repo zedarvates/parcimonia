@@ -1,0 +1,1210 @@
+[
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "low"
+      },
+      "candidates": [
+        {
+          "route_id": "rule",
+          "confidence": 0.96,
+          "estimated_cost": 0.001
+        },
+        {
+          "route_id": "llm",
+          "confidence": 0.99,
+          "estimated_cost": 0.15
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": "rule",
+      "abstained": false
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "high"
+      },
+      "candidates": [
+        {
+          "route_id": "rule",
+          "confidence": 0.96,
+          "estimated_cost": 0.001
+        },
+        {
+          "route_id": "llm",
+          "confidence": 0.99,
+          "estimated_cost": 0.15
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "low"
+      },
+      "candidates": [
+        {
+          "route_id": "unknown",
+          "confidence": 0.99,
+          "estimated_cost": null
+        },
+        {
+          "route_id": "known",
+          "confidence": 0.91,
+          "estimated_cost": 0.2
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": "known",
+      "abstained": false
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "high"
+      },
+      "candidates": [
+        {
+          "route_id": "unknown",
+          "confidence": 0.99,
+          "estimated_cost": null
+        },
+        {
+          "route_id": "known",
+          "confidence": 0.91,
+          "estimated_cost": 0.2
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "low"
+      },
+      "candidates": [
+        {
+          "route_id": "b",
+          "confidence": 0.96,
+          "estimated_cost": null
+        },
+        {
+          "route_id": "a",
+          "confidence": 0.96,
+          "estimated_cost": null
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": "a",
+      "abstained": false
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "high"
+      },
+      "candidates": [
+        {
+          "route_id": "b",
+          "confidence": 0.96,
+          "estimated_cost": null
+        },
+        {
+          "route_id": "a",
+          "confidence": 0.96,
+          "estimated_cost": null
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "low"
+      },
+      "candidates": [
+        {
+          "route_id": "b",
+          "confidence": 0.96,
+          "estimated_cost": 0.1
+        },
+        {
+          "route_id": "a",
+          "confidence": 0.96,
+          "estimated_cost": 0.1
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": "a",
+      "abstained": false
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "high"
+      },
+      "candidates": [
+        {
+          "route_id": "b",
+          "confidence": 0.96,
+          "estimated_cost": 0.1
+        },
+        {
+          "route_id": "a",
+          "confidence": 0.96,
+          "estimated_cost": 0.1
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "low"
+      },
+      "candidates": [
+        {
+          "route_id": "bad",
+          "confidence": 0.2,
+          "estimated_cost": 0
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "high"
+      },
+      "candidates": [
+        {
+          "route_id": "bad",
+          "confidence": 0.2,
+          "estimated_cost": 0
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "low"
+      },
+      "candidates": [
+        {
+          "route_id": "a",
+          "confidence": 1,
+          "estimated_cost": 0
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": "a",
+      "abstained": false
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "high"
+      },
+      "candidates": [
+        {
+          "route_id": "a",
+          "confidence": 1,
+          "estimated_cost": 0
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "low"
+      },
+      "candidates": [],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "high"
+      },
+      "candidates": [],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "low"
+      },
+      "candidates": [
+        {
+          "route_id": "duplicate",
+          "confidence": 1,
+          "estimated_cost": 0
+        },
+        {
+          "route_id": "duplicate",
+          "confidence": 1,
+          "estimated_cost": 0
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "high"
+      },
+      "candidates": [
+        {
+          "route_id": "duplicate",
+          "confidence": 1,
+          "estimated_cost": 0
+        },
+        {
+          "route_id": "duplicate",
+          "confidence": 1,
+          "estimated_cost": 0
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "low"
+      },
+      "candidates": [
+        {
+          "route_id": " spaced ",
+          "confidence": 1,
+          "estimated_cost": 0
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_route",
+    "input": {
+      "task": {
+        "task_id": "parity",
+        "risk_class": "high"
+      },
+      "candidates": [
+        {
+          "route_id": " spaced ",
+          "confidence": 1,
+          "estimated_cost": 0
+        }
+      ],
+      "cost_unit": "USD"
+    },
+    "expected": {
+      "task_id": "parity",
+      "selected_route_id": null,
+      "abstained": true
+    },
+    "fields": [
+      "task_id",
+      "selected_route_id",
+      "abstained"
+    ]
+  },
+  {
+    "tool": "parcimonia_context",
+    "input": {
+      "query": "reprendre",
+      "blocks": [
+        {
+          "id": "goal",
+          "kind": "goal",
+          "text": "Préserver 🐱 les instructions."
+        },
+        {
+          "id": "note",
+          "kind": "note",
+          "text": "Texte incertain\nconservé.",
+          "protected": false
+        }
+      ],
+      "target_chars": 1
+    },
+    "expected": {
+      "kept": [
+        {
+          "id": "goal",
+          "kind": "goal",
+          "text": "Préserver 🐱 les instructions."
+        },
+        {
+          "id": "note",
+          "kind": "note",
+          "text": "Texte incertain\nconservé.",
+          "protected": false
+        }
+      ],
+      "removed": [],
+      "recall": {},
+      "within_target": false,
+      "kept_chars": 54
+    },
+    "fields": null
+  },
+  {
+    "tool": "parcimonia_context",
+    "input": {
+      "query": "reprendre",
+      "blocks": [
+        {
+          "id": "goal",
+          "kind": "goal",
+          "text": "Préserver 🐱 les instructions."
+        },
+        {
+          "id": "note",
+          "kind": "note",
+          "text": "Texte incertain\nconservé.",
+          "protected": false
+        }
+      ],
+      "target_chars": 30
+    },
+    "expected": {
+      "kept": [
+        {
+          "id": "goal",
+          "kind": "goal",
+          "text": "Préserver 🐱 les instructions."
+        },
+        {
+          "id": "note",
+          "kind": "note",
+          "text": "Texte incertain\nconservé.",
+          "protected": false
+        }
+      ],
+      "removed": [],
+      "recall": {},
+      "within_target": false,
+      "kept_chars": 54
+    },
+    "fields": null
+  },
+  {
+    "tool": "parcimonia_context",
+    "input": {
+      "query": "reprendre",
+      "blocks": [
+        {
+          "id": "goal",
+          "kind": "goal",
+          "text": "Préserver 🐱 les instructions."
+        },
+        {
+          "id": "note",
+          "kind": "note",
+          "text": "Texte incertain\nconservé.",
+          "protected": false
+        }
+      ],
+      "target_chars": 20000
+    },
+    "expected": {
+      "kept": [
+        {
+          "id": "goal",
+          "kind": "goal",
+          "text": "Préserver 🐱 les instructions."
+        },
+        {
+          "id": "note",
+          "kind": "note",
+          "text": "Texte incertain\nconservé.",
+          "protected": false
+        }
+      ],
+      "removed": [],
+      "recall": {},
+      "within_target": true,
+      "kept_chars": 54
+    },
+    "fields": null
+  },
+  {
+    "tool": "parcimonia_requirements",
+    "input": {
+      "requirements": [
+        {
+          "id": "R1",
+          "text": "Refuser une entrée vide"
+        },
+        {
+          "id": "R2",
+          "text": "Préserver le but"
+        }
+      ],
+      "tests": [
+        {
+          "id": "T1",
+          "requirement_ids": [
+            "R1"
+          ],
+          "source": "assert not validate('') # é 🐱",
+          "result": "not_run",
+          "execution_ref": null
+        }
+      ]
+    },
+    "expected": [
+      {
+        "requirement_id": "R1",
+        "links": [
+          {
+            "test_id": "T1",
+            "result": "not_run",
+            "assertion_relevance": null,
+            "execution_ref": null,
+            "test_hash": "d49acb0e0424c9785f069895fca2c08362685f32ff67904beb4c644d30253703"
+          }
+        ],
+        "status": "review_evidence",
+        "coverage_certified": false
+      },
+      {
+        "requirement_id": "R2",
+        "links": [],
+        "status": "missing_test",
+        "coverage_certified": false
+      }
+    ],
+    "fields": null
+  },
+  {
+    "tool": "parcimonia_review",
+    "input": {
+      "changes": [
+        {
+          "path": "auth.py",
+          "diff": "-before\n+after"
+        }
+      ]
+    },
+    "expected": {
+      "depth": "full"
+    },
+    "fields": null
+  },
+  {
+    "tool": "parcimonia_review",
+    "input": {
+      "changes": [
+        {
+          "path": "db.sql",
+          "diff": "-before\n+after"
+        }
+      ]
+    },
+    "expected": {
+      "depth": "full"
+    },
+    "fields": null
+  },
+  {
+    "tool": "parcimonia_review",
+    "input": {
+      "changes": [
+        {
+          "path": "src/parser.py",
+          "diff": "-before\n+after"
+        }
+      ]
+    },
+    "expected": {
+      "depth": "full"
+    },
+    "fields": null
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "different",
+        "currency": "USD",
+        "verified": false,
+        "total_cost": null,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": false,
+      "reasons": [
+        "unpaired_inputs",
+        "unverified_outcome",
+        "unknown_cost"
+      ],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": null,
+      "latency_delta_ms": null
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": false,
+        "total_cost": null,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": false,
+      "reasons": [
+        "unverified_outcome",
+        "unknown_cost"
+      ],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": null,
+      "latency_delta_ms": null
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "different",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": null,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": false,
+      "reasons": [
+        "unpaired_inputs",
+        "unknown_cost"
+      ],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": null,
+      "latency_delta_ms": null
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": null,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": false,
+      "reasons": [
+        "unknown_cost"
+      ],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": null,
+      "latency_delta_ms": null
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "different",
+        "currency": "USD",
+        "verified": false,
+        "total_cost": 0,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": false,
+      "reasons": [
+        "unpaired_inputs",
+        "unverified_outcome"
+      ],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": null,
+      "latency_delta_ms": null
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": false,
+        "total_cost": 0,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": false,
+      "reasons": [
+        "unverified_outcome"
+      ],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": null,
+      "latency_delta_ms": null
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "different",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": false,
+      "reasons": [
+        "unpaired_inputs"
+      ],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": null,
+      "latency_delta_ms": null
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": true,
+      "reasons": [],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": 0.1,
+      "latency_delta_ms": 400
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "different",
+        "currency": "USD",
+        "verified": false,
+        "total_cost": 0.05,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": false,
+      "reasons": [
+        "unpaired_inputs",
+        "unverified_outcome"
+      ],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": null,
+      "latency_delta_ms": null
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": false,
+        "total_cost": 0.05,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": false,
+      "reasons": [
+        "unverified_outcome"
+      ],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": null,
+      "latency_delta_ms": null
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "different",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.05,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": false,
+      "reasons": [
+        "unpaired_inputs"
+      ],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": null,
+      "latency_delta_ms": null
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  },
+  {
+    "tool": "parcimonia_compare",
+    "input": {
+      "baseline": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.1,
+        "latency_ms": 800
+      },
+      "candidate": {
+        "case_id": "parity",
+        "input_hash": "hash",
+        "currency": "USD",
+        "verified": true,
+        "total_cost": 0.05,
+        "latency_ms": 400
+      }
+    },
+    "expected": {
+      "comparable": true,
+      "reasons": [],
+      "claim_allowed": false,
+      "claim_reason": "pilot_only_use_canonical_benchmark",
+      "reported_cost_delta": 0.05,
+      "latency_delta_ms": 400
+    },
+    "fields": [
+      "comparable",
+      "reasons",
+      "claim_allowed",
+      "claim_reason",
+      "reported_cost_delta",
+      "latency_delta_ms"
+    ]
+  }
+]

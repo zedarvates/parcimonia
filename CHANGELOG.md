@@ -27,6 +27,31 @@
 - Track the broader verified-mission work as TASK-113 through TASK-119 in the
   existing backlog. Installed plugins and published release archives are unchanged.
 
+- Expose the offline `defense-review` and `release-inventory` recipes from the
+  Parcimonia CLI, backed by the existing defense review library route.
+- Add a `parcimonia_local_screenshot_progress` advisory tool to Parcimonia
+  Local, and keep MCP tool diagnostics as fixed, allow-listed reasons that
+  never expose raw exceptions or local paths.
+- Validate the optional Jeff backend `question_batch_size` (1-8) and expose it
+  in `backend_version`.
+- Support an optional `response_schema` on local chat requests, and classify
+  transport errors against the absolute request deadline even when the
+  watchdog callback is delayed.
+- Raise a typed `DocumentHashMismatch` when supplied document bytes differ
+  from their declared SHA-256, in the library and in the vendored plugin copy.
+- Import captured MCP tool descriptors into execution profiles with unknown
+  facets through an offline catalogue importer.
+- Version the Parcimonia cloud site workbench under `cloud/`.
+- Split `decision_adapter.py` into a `decisions` sub-package (two-stage, scored,
+  verifiers, I/O) behind a compatibility facade, and migrate the `asset_*`
+  family into an `assets` sub-package with import-path-compatible aliases.
+  No public API change; the full offline suite keeps its exact profile.
+- Gate vendored plugin copies on their recorded source digests, and harden
+  sdist extraction with the PEP 706 data filter.
+- Document the implemented map of `src/`, `plugins/` and `cloud/` alongside
+  the target architecture, and archive dated pilot reports under
+  `docs/archive/` with session journals under `wiki/journals/`.
+
 ## 0.5.2
 
 - Add a local evidence workflow for checkpoints, repository deltas, Git diffs,
@@ -34,7 +59,7 @@
 - Reserve exact files and Python declarations before lexical retrieval. Keep
   static evidence distinct from test execution and refuse stale receipts.
 
-## 0.5.1 — 2026-10-31
+## 0.5.1 â€” 2026-10-31
 
 - Publish the combined main tree as 0.5.1. Build canonical release archives once,
   then install and test that exact wheel across the four CI environments.
@@ -59,7 +84,7 @@
   execute rather than disappear behind absent optional executables. Windows SDK
   archives are pinned by release URL and SHA-256, only within disposable CI jobs.
 
-## 0.5.0 — 2026-10-31
+## 0.5.0 â€” 2026-10-31
 
 - Package the complete current Parcimonia library, including the existing local
   compute, context, execution-profile, task-preparation and continuation modules.
