@@ -107,6 +107,7 @@ runpy.run_path(server, run_name="__main__")
              "max_total_estimated_cost": 5, "max_total_estimated_latency_ms": 6}
     session = {"session_id": "862dc31a-8303-4445-a124-08e82afafe2a"}
     opened = call({**session, "scope": scope})["structuredContent"]
+    assert call({**session, "scope": scope})["structuredContent"] == opened
     foreign = tmp_path / "foreign.sqlite"
     with closing(sqlite3.connect(foreign)) as db:
         db.execute("CREATE TABLE unrelated (id INTEGER)")
@@ -190,6 +191,13 @@ runpy.run_path(server, run_name="__main__")
     close = {**session, "reference_sha256": final["reference_sha256"], "close": True}
     assert call(close)["structuredContent"] == {"status": "closed"}
     assert call(close)["structuredContent"] == {"status": "closed"}
+
+    reopened = call({**session, "scope": scope})["structuredContent"]
+    assert reopened["reference_sha256"] != opened["reference_sha256"]
+    assert call(accepted, 1002)["isError"] and call(close, 1002)["isError"]
+    assert saved_trials() == []
+    assert call({**session, "reference_sha256": reopened["reference_sha256"], "close": True})[
+        "structuredContent"] == {"status": "closed"}
     with closing(sqlite3.connect(journal)) as db:
         assert db.execute("SELECT COUNT(*) FROM sessions").fetchone() == (0,)
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)

@@ -155,4 +155,5 @@ courante et le verdict recalculé avec l’heure de reprise. Garder une copie du
 transcript pour le rejeu standard `probe-continue`, notamment si le journal
 est absent ou incompatible après une mise à jour. Pour retirer une
 boucle du journal, envoyer son UUID, sa référence courante et `close: true`.
+Une réouverture obtient une nouvelle référence, même avec le même UUID.
 Le journal accepte jusqu’à 16 boucles, avec 512 Kio sérialisés par boucle.

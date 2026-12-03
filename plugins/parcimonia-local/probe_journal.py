@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from _vendor.decision_json import canonical_digest
 from _vendor.mcp_runtime import Server, dumps, object_args
@@ -100,10 +100,15 @@ class ProbeJournalServer(Server):
             if not isinstance(args["scope"], dict) or {"trials", "report_detail", "budget_revision",
                                                        "preferred_probe_id"} & args["scope"].keys():
                 raise ValueError("invalid scope")
-            state = {"scope": args["scope"], "trials": [], "accepted_appends": []}
-            reference = self.reference(session_id, state)
-            if row is not None and row[1] != reference:
-                raise ValueError("session already exists")
+            if row is None:
+                state = {"scope": args["scope"], "trials": [], "accepted_appends": [], "opening_id": uuid4().hex}
+                reference = self.reference(session_id, state)
+            else:
+                encoded, reference = row
+                state = json.loads(encoded)
+                if (self.reference(session_id, state) != reference or state["trials"]
+                        or canonical_digest(state["scope"]) != canonical_digest(args["scope"])):
+                    raise ValueError("session already exists")
             report = self.review(state, {})
             if row is None:
                 if db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] >= MAX_SESSIONS:
