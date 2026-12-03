@@ -1,4 +1,5 @@
 """Advisory plugin entry point; never executes a proposed route."""
+import argparse
 from pathlib import Path
 import sys
 
@@ -321,7 +322,10 @@ TOOLS = [
 ]
 
 if __name__ == "__main__":
-    raise SystemExit(main(Server("parcimonia-local", TOOLS, {
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--probe-journal", type=Path, help="SQLite file in a private local profile directory")
+    args = parser.parse_args()
+    dispatch = {
         "parcimonia_local_plan": plan, "parcimonia_local_hardware": hardware,
         "parcimonia_local_context": context,
         "parcimonia_local_observations": observations,
@@ -332,4 +336,28 @@ if __name__ == "__main__":
         "parcimonia_local_probe_follow_two": probe_follow_two,
         "parcimonia_local_screenshot_progress": screenshot_progress,
         "parcimonia_local_reconnect": reconnect,
-        "parcimonia_local_sequential_plans": sequential_plans}, version="0.4.20")))
+        "parcimonia_local_sequential_plans": sequential_plans}
+    version = "0.4.20"
+    if args.probe_journal is None:
+        server = Server("parcimonia-local", TOOLS, dispatch, version=version)
+    else:
+        from probe_journal import ProbeJournalServer, TOOL, verifier_binding
+
+        package = Path(__file__).resolve().parent
+        journal = args.probe_journal.resolve()
+        if args.probe_journal.is_symlink() or journal.is_relative_to(package) or not journal.parent.is_dir():
+            parser.error("Choose a journal outside the package, in an existing private local directory.")
+        tool = {
+            "name": TOOL,
+            "title": "Reprendre une boucle de sondes depuis le journal local",
+            "description": "Rejouer les reçus de la boucle dans le journal activé par l’hôte. Aucune sonde exécutée.",
+            "inputSchema": obj({"session_id": TEXT, "scope": {"type": "object"}, "reference_sha256": SHA,
+                                "append_trial": {"type": "object"}, "budget_revision": PROBE_BUDGET_REVISION,
+                                "preferred_probe_id": TEXT, "close": {"type": "boolean"}},
+                               ("scope", "reference_sha256", "append_trial", "budget_revision",
+                                "preferred_probe_id", "close")),
+            "annotations": {**ANNOTATIONS, "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False},
+        }
+        server = ProbeJournalServer(journal, [*TOOLS, tool], dispatch, probe_continue,
+                                    verifier_binding(package), version=version)
+    raise SystemExit(main(server))

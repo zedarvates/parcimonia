@@ -1,11 +1,16 @@
 """Exercise observation review through the isolated packaged MCP process."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from copy import deepcopy
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import time
+from zipfile import ZipFile
 
 import pytest
 
@@ -16,7 +21,8 @@ from tiberium_ai.probe_planning import (
     plan_observation_probes, probe_planning_report, probe_replay_report, review_binary_probe_result,
 )
 
-from test_probe_planning import _coverage_chain_fixture, _preference_chain_fixture, _two_probe_advice_fixture, _two_step_chain
+from test_probe_planning import (_coverage_chain_fixture, _preference_chain_fixture, _trial,
+                                 _two_probe_advice_fixture, _two_step_chain, observation)
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "parcimonia-local"
@@ -37,7 +43,7 @@ def fixture_request():
                         "estimated_latency_ms": None}]}
 
 
-def exchange(calls, cwd, *, tool="parcimonia_local_observations"):
+def exchange(calls, cwd, *, tool="parcimonia_local_observations", launcher=None):
     messages = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-11-25", "capabilities": {},
@@ -49,7 +55,7 @@ def exchange(calls, cwd, *, tool="parcimonia_local_observations"):
                      "params": {"name": tool, "arguments": args}}
                     for index, args in enumerate(calls, 3))
     completed = subprocess.run(
-        [sys.executable, "-I", "-B", str(PLUGIN / "server.py")], cwd=cwd,
+        [sys.executable, "-I", "-B", *(launcher or (str(PLUGIN / "server.py"),))], cwd=cwd,
         input="".join(json.dumps(message) + "\n" for message in messages),
         capture_output=True, text=True, encoding="utf-8", timeout=10, check=True)
     assert completed.stderr == ""
@@ -57,6 +63,109 @@ def exchange(calls, cwd, *, tool="parcimonia_local_observations"):
     assert [reply["id"] for reply in replies] == [1, 2, *range(3, 3 + len(calls))]
     return replies
 
+
+def test_opt_in_probe_journal_restarts_serializes_and_closes(tmp_path):
+    journal = tmp_path / "profile.sqlite"
+    tool = "parcimonia_local_probe_journal"
+    spec = importlib.util.spec_from_file_location("qualify_release", ROOT / "scripts/qualify_release.py")
+    release = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(release)
+    _, archive = release.package_plugin(PLUGIN, tmp_path)
+    with ZipFile(archive) as distribution:
+        distribution.extractall(tmp_path / "package")
+    packaged = tmp_path / "package" / "parcimonia-local" / "server.py"
+    disabled = exchange([], tmp_path, launcher=(str(packaged),))
+    assert tool not in {row["name"] for row in disabled[1]["result"]["tools"]}
+    assert not journal.exists()
+
+    bootstrap = """
+import runpy, sys, time
+server, journal, now, frame_limit = sys.argv[1:]
+from pathlib import Path
+sys.path.insert(0, str(Path(server).parent))
+from _vendor import mcp_runtime
+if frame_limit:
+    mcp_runtime.MAX_MESSAGE = int(frame_limit)
+time.time = lambda: int(now)
+sys.argv = [server, "--probe-journal", journal]
+runpy.run_path(server, run_name="__main__")
+"""
+
+    def call(args, now=1000, limit="", database=journal):
+        launcher = ("-c", bootstrap, str(packaged), str(database), str(now), limit)
+        replies = exchange([args], tmp_path, tool=tool, launcher=launcher)
+        if not limit:
+            assert tool in {row["name"] for row in replies[1]["result"]["tools"]}
+        return replies[-1]["result"]
+
+    def saved_trials():
+        with closing(sqlite3.connect(journal)) as db:
+            return json.loads(db.execute("SELECT checkpoint FROM sessions").fetchone()[0])["trials"]
+
+    request, model = _coverage_chain_fixture()
+    scope = {"observation_request": request, "planning_model": model, "objective": "verify_requirements",
+             "max_total_estimated_cost": 5, "max_total_estimated_latency_ms": 6}
+    session = {"session_id": "862dc31a-8303-4445-a124-08e82afafe2a"}
+    opened = call({**session, "scope": scope})["structuredContent"]
+    foreign = tmp_path / "foreign.sqlite"
+    with closing(sqlite3.connect(foreign)) as db:
+        db.execute("CREATE TABLE unrelated (id INTEGER)")
+    foreign_bytes = foreign.read_bytes()
+    assert call({**session, "scope": scope}, database=foreign)["isError"]
+    assert foreign.read_bytes() == foreign_bytes
+    plan = opened["report"]["next_plan"]
+    measured = observation("first", observed_at=1001)
+    trial = _trial(plan, measured)
+    step = {**session, "reference_sha256": opened["reference_sha256"], "append_trial": trial}
+    rejected = call(step, 1002, "1400")
+    assert rejected["isError"] and rejected["structuredContent"]["status"] == "output_budget_exceeded"
+    assert saved_trials() == []
+
+    alternative = deepcopy(step)
+    alternative["append_trial"]["receipt"]["observation"]["id"] = "other"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda value: call(value, 1002), (step, alternative)))
+    winner, = [index for index, result in enumerate(results) if not result["isError"]]
+    accepted = (step, alternative)[winner]
+    response = results[winner]["structuredContent"]
+    assert saved_trials() == [accepted["append_trial"]]
+
+    # Restart with the exact request, as if the first response was lost.
+    assert call(accepted, 1002)["structuredContent"] == response
+    assert saved_trials() == [accepted["append_trial"]]
+    other_profile = tmp_path / "other-profile.sqlite"
+    response_ref = response["reference_sha256"]
+    assert call({**session, "reference_sha256": response_ref}, 1002, database=other_profile)["isError"]
+    assert saved_trials() == [accepted["append_trial"]]
+    expired = call(accepted, 1062)["structuredContent"]
+    assert expired["reference_sha256"] == response["reference_sha256"]
+    assert expired["report"]["status"] == "undetermined"
+    assert saved_trials() == [accepted["append_trial"]]
+    assert call({**session, "reference_sha256": opened["reference_sha256"], "close": True})["isError"]
+
+    plan = response["report"]["next_plan"]
+    second = _trial(plan, observation("second", requirement_id="position", observed_at=1003))
+    limited = call({**session, "reference_sha256": response_ref, "append_trial": second}, 1004)["structuredContent"]
+    assert limited["report"]["status"] == "abstained"
+    option, = limited["report"]["chain_budget"]["revision_options"]
+    revision = option["budget_revision"]
+    raised = call({**session, "reference_sha256": limited["reference_sha256"], "budget_revision": revision},
+                  1004)["structuredContent"]
+    assert raised["reference_sha256"] == limited["reference_sha256"]
+    last = _trial(raised["report"]["next_plan"],
+                  observation("third", requirement_id="inventory", observed_at=1005))
+    last["budget_revision"] = revision
+    final = call({**session, "reference_sha256": raised["reference_sha256"], "append_trial": last},
+                 1006)["structuredContent"]
+    expected = continue_binary_probe_chain(**scope, trials=[accepted["append_trial"], second, last], now=1006)
+    assert final["report"] == probe_replay_report(expected, "next_step")
+    assert final["report"]["status"] == "ready" and len(saved_trials()) == 3
+    close = {**session, "reference_sha256": final["reference_sha256"], "close": True}
+    assert call(close)["structuredContent"] == {"status": "closed"}
+    assert call(close)["structuredContent"] == {"status": "closed"}
+    with closing(sqlite3.connect(journal)) as db:
+        assert db.execute("SELECT COUNT(*) FROM sessions").fetchone() == (0,)
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
 
 def test_packaged_transport_discovers_and_reviews_current_stale_and_failed_reports(tmp_path):
     current = fixture_request()

@@ -43,6 +43,25 @@ def write_json(path, value):
         stream.write("\n")
 
 
+def package_plugin(plugin, artifacts):
+    inventory = json.loads((plugin / "FILES.json").read_text(encoding="utf-8"))["files"]
+    actual_files = {p.relative_to(plugin).as_posix(): p for p in plugin.rglob("*") if p.is_file()}
+    if set(actual_files) != set(inventory) | {"FILES.json"}:
+        raise RuntimeError("Plugin inventory differs from its actual files")
+    if any(sha(actual_files[name]) != digest for name, digest in inventory.items()):
+        raise RuntimeError("Plugin file hash mismatch")
+    plugin_version = json.loads((plugin / "plugin.json").read_text(encoding="utf-8"))["version"]
+    plugin_zip = artifacts / f"parcimonia-local-{plugin_version}.zip"
+    with zipfile.ZipFile(plugin_zip, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, path in sorted(actual_files.items()):
+            info = zipfile.ZipInfo("parcimonia-local/" + name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, path.read_bytes())
+    return plugin_version, plugin_zip
+
+
 def qualify(output, interpreters, wheelhouse):
     output.mkdir(parents=True, exist_ok=False)
     logs = output / "logs"
@@ -115,21 +134,7 @@ def qualify(output, interpreters, wheelhouse):
         report["reproducible_from_sdist"] = True
 
         plugin = extracted / "plugins/parcimonia-local"
-        inventory = json.loads((plugin / "FILES.json").read_text(encoding="utf-8"))["files"]
-        actual_files = {p.relative_to(plugin).as_posix(): p for p in plugin.rglob("*") if p.is_file()}
-        if set(actual_files) != set(inventory) | {"FILES.json"}:
-            raise RuntimeError("Plugin inventory differs from its actual files")
-        if any(sha(actual_files[name]) != digest for name, digest in inventory.items()):
-            raise RuntimeError("Plugin file hash mismatch")
-        plugin_version = json.loads((plugin / "plugin.json").read_text(encoding="utf-8"))["version"]
-        plugin_zip = artifacts / f"parcimonia-local-{plugin_version}.zip"
-        with zipfile.ZipFile(plugin_zip, "x", compression=zipfile.ZIP_DEFLATED) as archive:
-            for name, path in sorted(actual_files.items()):
-                info = zipfile.ZipInfo("parcimonia-local/" + name, date_time=(1980, 1, 1, 0, 0, 0))
-                info.create_system = 3
-                info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o100644 << 16
-                archive.writestr(info, path.read_bytes())
+        plugin_version, plugin_zip = package_plugin(plugin, artifacts)
         with zipfile.ZipFile(plugin_zip) as archive:
             archive.extractall(work / "plugin")
         plugin = work / "plugin/parcimonia-local"

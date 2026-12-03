@@ -132,3 +132,25 @@ est celle de l’hôte du plugin. Aucune preuve n’est collectée ou enregistr�
 Le guide de développement est `docs/VERIFIED_OBSERVATIONS.md` dans le dépôt.
 La version 0.4.2 reste le candidat de qualification distinct de la PR #39 ;
 ce changement de source ne modifie aucun plugin installé.
+
+### Reprise locale d’une boucle de sondes
+
+L’hôte peut ajouter `--probe-journal /chemin/prive/probes.sqlite` aux arguments
+de `server.py`. Utiliser un fichier distinct par profil, dans un répertoire
+privé existant hors du paquet. Le catalogue par défaut ne change pas.
+
+L’outil `parcimonia_local_probe_journal` accepte un `session_id` UUID choisi
+par le client et un objet `scope` avec la requête et le modèle d’origine,
+l’objectif et les plafonds. Garder la `reference_sha256` renvoyée avec chaque
+rapport `next_step`. Pour avancer, envoyer le même UUID, cette référence et
+`append_trial`. Pour voir la suite ou choisir une option, envoyer la référence
+seule ou avec `budget_revision` et/ou `preferred_probe_id`. Reporter l’option
+choisie dans le reçu suivant selon les règles de `probe-continue`. Seuls les
+essais appliqués sont ajoutés au journal.
+
+Si la réponse au dernier ajout est perdue, rejouer la même requête sur le
+même journal. Le rapport est recalculé avec l’heure de reprise. Garder une
+copie du transcript pour le rejeu standard `probe-continue`, notamment si le
+journal est absent ou incompatible après une mise à jour. Pour retirer une
+boucle du journal, envoyer son UUID, sa référence courante et `close: true`.
+Le journal accepte jusqu’à 16 boucles, avec 512 Kio sérialisés par boucle.
