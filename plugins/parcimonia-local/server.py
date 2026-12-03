@@ -353,9 +353,10 @@ if __name__ == "__main__":
             "description": "Rejouer les reçus de la boucle dans le journal activé par l’hôte. Aucune sonde exécutée.",
             "inputSchema": obj({"session_id": TEXT, "scope": {"type": "object"}, "reference_sha256": SHA,
                                 "append_trial": {"type": "object"}, "budget_revision": PROBE_BUDGET_REVISION,
+                                "trials": {"type": "array", "maxItems": 32, "items": {"type": "object"}},
                                 "preferred_probe_id": TEXT, "close": {"type": "boolean"}},
                                ("scope", "reference_sha256", "append_trial", "budget_revision",
-                                "preferred_probe_id", "close")),
+                                "trials", "preferred_probe_id", "close")),
             "annotations": {**ANNOTATIONS, "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False},
         }
         server = ProbeJournalServer(journal, [*TOOLS, tool], dispatch, probe_continue,

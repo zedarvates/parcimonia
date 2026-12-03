@@ -156,4 +156,11 @@ transcript pour le rejeu standard `probe-continue`, notamment si le journal
 est absent ou incompatible après une mise à jour. Pour retirer une
 boucle du journal, envoyer son UUID, sa référence courante et `close: true`.
 Une réouverture obtient une nouvelle référence, même avec le même UUID.
+
+Dans un nouveau journal, la requête d’ouverture peut contenir `scope` et
+`trials` au même niveau, avec le transcript des reçus. Parcimonia l’enregistre
+uniquement si le rejeu courant applique tous les reçus, chacun une fois. Les
+preuves expirées, les entrées en double et les plans incompatibles sont
+refusés. Conserver la nouvelle référence pour continuer la boucle. Les
+anciennes requêtes d’ajout restent liées à leur journal d’origine.
 Le journal accepte jusqu’à 16 boucles, avec 512 Kio sérialisés par boucle.

@@ -173,6 +173,28 @@ runpy.run_path(server, run_name="__main__")
     assert final["report"] == probe_replay_report(expected, "next_step")
     assert final["report"]["status"] == "ready" and len(saved_trials()) == 3
 
+    # Restore a budget-limited prefix in a fresh journal, then continue it.
+    restored_journal = tmp_path / "restored.sqlite"
+    history = [accepted["append_trial"], second]
+    restore_args = {**session, "scope": scope, "trials": history}
+    assert call(restore_args, 1062, database=restored_journal)["isError"]
+    duplicate = {**restore_args, "trials": [history[0], *history]}
+    assert call(duplicate, 1004, database=restored_journal)["isError"]
+    wrong_plan = deepcopy(restore_args)
+    wrong_plan["trials"][-1]["expected_plan_sha256"] = "0" * 64
+    assert call(wrong_plan, 1004, database=restored_journal)["isError"]
+    restored = call(restore_args, 1004, database=restored_journal)["structuredContent"]
+    assert restored["reference_sha256"] != limited["reference_sha256"]
+    assert restored["report"] == limited["report"]
+    assert call(restore_args, 1004, database=restored_journal)["structuredContent"] == restored
+    assert call(accepted, 1004, database=restored_journal)["isError"]
+    restored_last = {**session, "reference_sha256": restored["reference_sha256"], "append_trial": last}
+    replay = call(restored_last, 1006, database=restored_journal)["structuredContent"]
+    assert replay["report"] == final["report"]
+    assert call(restore_args, 1006, database=restored_journal)["isError"]
+    assert call({**session, "reference_sha256": replay["reference_sha256"], "close": True},
+                database=restored_journal)["structuredContent"] == {"status": "closed"}
+
     # Delayed retransmissions of the first accepted request can arrive after
     # later receipts. They see the current verified head without writing.
     with closing(sqlite3.connect(journal)) as db:
