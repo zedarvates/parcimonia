@@ -3,7 +3,7 @@ from copy import deepcopy
 import json
 
 from tiberium_ai.execution_profiles import digest
-from tiberium_ai.probe_planning import plan_observation_probes
+from tiberium_ai.probe_planning import plan_observation_probes, review_binary_probe_result
 
 
 def authored_inputs():
@@ -91,10 +91,30 @@ def main():
     if failed["status"] != "blocked" or failed["next_probe"] is not None:
         raise RuntimeError("A current failure must remain blocked")
 
+    session = next(row for row in model["probes"] if row["id"] == "session-status")
+    session["outcomes"] = [{"id": "pass", "hypothesis_ids": ["client_stale", "recovered"]},
+                           {"id": "fail", "hypothesis_ids": ["session_lost", "transport_broken"]}]
+    caps = {"max_estimated_latency_ms": 50, "max_estimated_cost": 0}
+    binary_plan = plan_observation_probes(request, model, now=1000, **caps)
+    needed = next(row for row in request["requirements"] if row["id"] == "spawned")
+    observed = {
+        **{key: value for key, value in needed.items() if key not in ("id", "max_age_seconds")},
+        "id": "fixture-observation", "requirement_id": needed["id"], "task_id": request["task_id"],
+        "task_revision": request["task_revision"], "observed_at": 1001, "outcome": "pass",
+    }
+    receipt = {"schema": "parcimonia.binary-probe-receipt/v1", "plan_sha256": binary_plan["report_sha256"],
+               "probe_id": "session-status", "observation": observed}
+    after = review_binary_probe_result(request, model, receipt, expected_plan_sha256=binary_plan["report_sha256"],
+                                       planned_at=1000, now=1002, **caps)
+
     print(json.dumps({"data_origin": "authored", "coverage_baseline_probe": baseline["id"],
                       "bounded": summarize(bounded),
                       "unbounded": summarize(tradeoff), "unmodelled": summarize(uncertain),
-                      "current_failure": summarize(failed), "probe_executed": False,
+                      "current_failure": summarize(failed),
+                      "binary_result": {"remaining_hypothesis_ids": after["remaining_hypothesis_ids"],
+                                        "excluded_hypothesis_ids": after["excluded_hypothesis_ids"],
+                                        "readiness": after["observation_review"]["status"]},
+                      "probe_executed": False,
                       "measured_savings": None}, ensure_ascii=False))
     return 0
 

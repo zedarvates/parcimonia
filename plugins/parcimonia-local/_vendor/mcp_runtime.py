@@ -7,8 +7,26 @@ import sys
 MAX_MESSAGE = 1024 * 1024
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
+_JOURNAL_DIAGNOSTICS = {
+    "journal_reference_stale": ("invalid_input", "The journal reference is no longer current.",
+        "use_current_reference", "Use the latest reference or replay your transcript."),
+    "journal_session_missing": ("unavailable", "The journal session is missing.",
+        "restore_verified_transcript", "Open a journal session with your verified transcript."),
+    "journal_session_conflict": ("invalid_input", "The journal session has a different accepted history.",
+        "use_current_reference", "Use the latest reference or restore the transcript under a new session UUID."),
+    "journal_incompatible": ("unavailable", "The file or session is incompatible with this probe journal.",
+        "restore_in_new_journal", "Use a new journal file and restore your verified transcript."),
+    "journal_transcript_hash_mismatch": ("invalid_input", "The transcript does not match the expected SHA-256.",
+        "recover_original_transcript", "Use the transcript that matches the original export fingerprint."),
+    "journal_transcript_not_replayed": ("invalid_input", "The complete transcript could not be applied.",
+        "review_transcript", "Review stale, duplicate or unverified receipts before restoring."),
+    "journal_receipt_not_replayed": ("invalid_input", "The receipt could not be applied.",
+        "review_receipt", "Review the receipt and refresh any expired observations."),
+}
+
 # Fixed diagnostics only: never expose exception messages, source text or paths.
 _DIAGNOSTICS = {
+    **_JOURNAL_DIAGNOSTICS,
     "document_hash_mismatch": ("invalid_input",
         "Document content does not match the supplied SHA-256.",
         "reread_document_and_recompute_sha256", "Re-read the document and recompute its SHA-256."),
@@ -24,7 +42,7 @@ _DIAGNOSTICS = {
 class ToolInputError(ValueError):
     """Allowlisted input diagnosis from a tool adapter, without caller text."""
     def __init__(self, code):
-        if type(code) is not str or code not in ("document_hash_mismatch", "invalid_arguments"):
+        if type(code) is not str or code not in {"document_hash_mismatch", "invalid_arguments", *_JOURNAL_DIAGNOSTICS}:
             raise ValueError("Unknown tool input error code")
         self.code = code
         super().__init__(code)

@@ -7,10 +7,12 @@
   "_vendor/mcp_runtime.py": {
     "source": "skills/local_compute/mcp_runtime.py",
     "project": "botte-secrete",
-    "sha256": "f2913542bdc84bfd56a92a1361016b17962648170116ac50bd6cc707fc35b6b9",
+    "sha256": "eb22fe69898a7a6f75b30b78581d9fe92a961721834c629dcbde0e623cb246ac",
     "upstream_sha256": "5f494c4fda8b2858880a6d740b367b9b701f7a79e8cc0ab91a47c5af9af23577",
     "local_modifications": [
-      "Allowlisted input diagnostics; separate invalid input, inaccessible resources and tool execution failures without reflecting exception messages."
+      "Allowlisted input diagnostics; separate invalid input, inaccessible resources and tool execution failures without reflecting exception messages.",
+      "Allowlisted, transport-bounded recovery diagnostics for the opt-in probe journal.",
+      "Report transcript fingerprint mismatches before replay or journal insertion."
     ]
   },
   "_vendor/context_selection.py": {
@@ -52,5 +54,22 @@
     "source": "src/tiberium_ai/sequential_plans.py",
     "project": "parcimonia",
     "sha256": "14266d7e3adcf94580dcdb42cf92421680cddc27e9e2e35abd8650598e4aefcd"
+  },
+  "_vendor/decision_json.py": {
+    "source": "src/tiberium_ai/decision_json.py",
+    "project": "parcimonia",
+    "sha256": "19ad5e4217ce7f655c5c5e0c6c3f38f93eb4cb5285de7c22f6900de0b8941b19"
+  },
+  "_vendor/probe_planning.py": {
+    "source": "src/tiberium_ai/probe_planning.py",
+    "project": "parcimonia",
+    "sha256": "9d6dff05e88ffebf29b4fd55e647a0fcb3c88f162e41e3c7978b28e5f8081f93",
+    "source_sha256": {
+      "src/tiberium_ai/probe_planning.py": "0da9868c507c847672827bd8ccd8fbe1384f4e091e6e58519d1a2f529d8b5323"
+    },
+    "upstream_sha256": "0da9868c507c847672827bd8ccd8fbe1384f4e091e6e58519d1a2f529d8b5323",
+    "local_modifications": [
+      "Import the same validation helpers from the vendored compute_advisor module."
+    ]
   }
 }
