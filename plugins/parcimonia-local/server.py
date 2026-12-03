@@ -9,6 +9,10 @@ from _vendor.mcp_runtime import Server, ToolInputError, main, object_args
 from _vendor.context_selection import ContextSelector, DocumentHashMismatch
 from _vendor.scoring_decisions import decide as screenshot_decide
 from _vendor.observation_review import review_observations
+from _vendor.probe_planning import (
+    advise_two_observation_probes, continue_binary_probe_chain, follow_two_probe_advice,
+    plan_observation_probes, review_binary_probe_result,
+)
 from _vendor.reconnection_review import review_reconnection
 from _vendor.resources import DIMENSIONS
 from _vendor.sequential_plans import SCHEMA as SEQUENTIAL_SCHEMA, review_sequential_plans
@@ -38,6 +42,37 @@ def context(args):
 def observations(args):
     object_args(args, ("request",))
     return review_observations(args["request"])
+
+
+PROBE_ARGS = ("observation_request", "planning_model")
+PROBE_CAPS = ("max_estimated_latency_ms", "max_estimated_cost")
+PROBE_TOTAL_CAPS = ("max_total_estimated_cost", "max_total_estimated_latency_ms")
+PROBE_RESULT_ARGS = PROBE_ARGS + ("receipt", "expected_plan_sha256", "planned_at")
+
+
+def probe_plan(args):
+    object_args(args, PROBE_ARGS, PROBE_CAPS)
+    return plan_observation_probes(**args)
+
+
+def probe_result(args):
+    object_args(args, PROBE_RESULT_ARGS, PROBE_CAPS)
+    return review_binary_probe_result(**args)
+
+
+def probe_continue(args):
+    object_args(args, (*PROBE_ARGS, "trials"), (*PROBE_CAPS, *PROBE_TOTAL_CAPS, "objective", "preferred_probe_id"))
+    return continue_binary_probe_chain(**args)
+
+
+def probe_advise_two(args):
+    object_args(args, PROBE_ARGS + PROBE_TOTAL_CAPS, ("objective",))
+    return advise_two_observation_probes(**args)
+
+
+def probe_follow_two(args):
+    object_args(args, (*PROBE_ARGS, "selection", "trials"))
+    return follow_two_probe_advice(**args)
 
 
 def reconnect(args):
@@ -106,6 +141,31 @@ OBSERVATION_REQUEST = obj({
         "id": TEXT, "requirement_ids": {"type": "array", "minItems": 1,
             "maxItems": 64, "uniqueItems": True, "items": TEXT},
         "estimated_latency_ms": NULL_NUMBER})}})
+HYPOTHESIS_IDS = {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": True, "items": TEXT}
+OUTCOME_GROUP = obj({"id": TEXT, "hypothesis_ids": HYPOTHESIS_IDS})
+PLANNING_MODEL = obj({
+    "schema": {"const": "parcimonia.probe-planning-model/v1"},
+    "task_id": TEXT, "task_revision": TEXT, "revision": TEXT,
+    "observation_request_sha256": SHA, "cost_unit": TEXT,
+    "hypothesis_ids": {**HYPOTHESIS_IDS, "minItems": 2},
+    "probes": {"type": "array", "maxItems": 32, "items": obj({
+        "id": TEXT, "estimated_cost": NULL_NUMBER, "unmodelled_outcome_possible": {"type": "boolean"},
+        "outcomes": {"type": "array", "minItems": 1, "maxItems": 64, "items": OUTCOME_GROUP},
+    })},
+})
+PROBE_INPUT = {"observation_request": OBSERVATION_REQUEST, "planning_model": PLANNING_MODEL,
+               "max_estimated_latency_ms": NULL_NUMBER, "max_estimated_cost": NULL_NUMBER}
+PROBE_RECEIPT = obj({"schema": {"const": "parcimonia.binary-probe-receipt/v1"}, "plan_sha256": SHA,
+                     "probe_id": TEXT, "observation": OBSERVATION})
+PROBE_TRIAL = {"receipt": PROBE_RECEIPT, "expected_plan_sha256": SHA, "planned_at": NUMBER}
+PROBE_TOTAL_LIMITS = {key: {**NUMBER, "maximum": 10**18} for key in PROBE_TOTAL_CAPS}
+PROBE_CONTEXT = {key: PROBE_INPUT[key] for key in PROBE_ARGS}
+PROBE_OBJECTIVE = {"enum": ["diagnose", "verify_requirements"]}
+PROBE_SELECTION = obj({
+    **PROBE_TOTAL_LIMITS, "expected_advice_sha256": SHA, "advised_at": NUMBER,
+    "first_probe_id": TEXT, "after_pass_probe_id": {**TEXT, "type": ["string", "null"]},
+    "objective": PROBE_OBJECTIVE,
+}, ("objective",))
 NULL_LABEL = {"type": ["string", "null"], "minLength": 1, "maxLength": 128}
 NULL_BOOL = {"type": ["boolean", "null"]}
 RECONNECT_ORIGIN = {"run_id": TEXT, "revision_sha256": SHA, "source_sha256": SHA}
@@ -197,6 +257,29 @@ TOOLS = [
      "description": "Comparer des observations fournies aux exigences exactes d'une tâche : dates, versions, empreintes et identité du vérificateur. Signaler manques, péremptions, contradictions et échecs récents ; proposer une observation suivante par couverture et latence déclarée. Rapports hôte non attestés, aucune action autorisée ou exécutée.",
      "inputSchema": obj({"request": OBSERVATION_REQUEST}),
      "annotations": {**ANNOTATIONS, "idempotentHint": False}},
+    {"name": "parcimonia_local_probe_plan", "title": "Choisir une vérification discriminante",
+     "description": "Comparer les sondes d'après les hypothèses, les coûts et les délais déclarés. Propose un choix ou expose les compromis. N'exécute aucune sonde.",
+     "inputSchema": obj(PROBE_INPUT, PROBE_CAPS), "annotations": {**ANNOTATIONS, "idempotentHint": False}},
+    {"name": "parcimonia_local_probe_result", "title": "Relire une preuve et réexaminer les hypothèses",
+     "description": "Rejouer le plan épinglé et lire un reçu binaire récent. Une preuve indisponible conserve les hypothèses. Le résultat reste consultatif.",
+     "inputSchema": obj({**PROBE_INPUT, **PROBE_TRIAL}, PROBE_CAPS),
+     "annotations": {**ANNOTATIONS, "idempotentHint": False}},
+    {"name": "parcimonia_local_probe_continue", "title": "Choisir la prochaine sonde après rejeu",
+     "description": "Rejouer les reçus liés aux plans depuis la requête d'origine. En cas de compromis, preferred_probe_id permet de choisir sur le front proposé. Avec verify_requirements, démarrer avec une liste vide. Ne lance aucune sonde.",
+     "inputSchema": obj({**PROBE_INPUT, **PROBE_TOTAL_LIMITS, "objective": PROBE_OBJECTIVE, "preferred_probe_id": TEXT,
+                         "trials": {"type": "array", "maxItems": 32,
+                                    "items": obj({**PROBE_TRIAL, "preferred_probe_id": TEXT}, ("preferred_probe_id",))}},
+                        (*PROBE_CAPS, *PROBE_TOTAL_CAPS, "objective", "preferred_probe_id")),
+     "annotations": {**ANNOTATIONS, "idempotentHint": False}},
+    {"name": "parcimonia_local_probe_advise_two", "title": "Comparer une ou deux sondes sous budget",
+     "description": "Classer les choix de sondes binaires sous deux plafonds cumulés. L'objectif verify_requirements privilégie la couverture si les sondes réussissent. La deuxième sonde dépend du premier succès. Ne lance aucune sonde.",
+     "inputSchema": obj({**PROBE_CONTEXT, **PROBE_TOTAL_LIMITS, "objective": PROBE_OBJECTIVE}, ("objective",)),
+     "annotations": {**ANNOTATIONS, "idempotentHint": False}},
+    {"name": "parcimonia_local_probe_follow_two", "title": "Épingler une sélection et relire ses reçus",
+     "description": "Rejouer au plus deux reçus liés à une sélection explicite. Avec une liste vide, produit le premier plan. Une preuve périmée ou un échec arrête la suite. Ne lance aucune sonde.",
+     "inputSchema": obj({**PROBE_CONTEXT, "selection": PROBE_SELECTION, "trials": {
+         "type": "array", "maxItems": 2, "items": obj(PROBE_TRIAL),
+     }}), "annotations": {**ANNOTATIONS, "idempotentHint": False}},
     {"name": "parcimonia_local_reconnect", "title": "Vérifier une action liée à une reconnexion",
      "description": "Rapprocher l'effet client et les applications serveur pour le même essai et la même action. "
                     "Distinguer première action après retour et action réconciliée. Rapports fournis non attestés.",
@@ -212,6 +295,11 @@ if __name__ == "__main__":
         "parcimonia_local_plan": plan, "parcimonia_local_hardware": hardware,
         "parcimonia_local_context": context,
         "parcimonia_local_observations": observations,
+        "parcimonia_local_probe_plan": probe_plan,
+        "parcimonia_local_probe_result": probe_result,
+        "parcimonia_local_probe_continue": probe_continue,
+        "parcimonia_local_probe_advise_two": probe_advise_two,
+        "parcimonia_local_probe_follow_two": probe_follow_two,
         "parcimonia_local_screenshot_progress": screenshot_progress,
         "parcimonia_local_reconnect": reconnect,
-        "parcimonia_local_sequential_plans": sequential_plans}, version="0.4.5")))
+        "parcimonia_local_sequential_plans": sequential_plans}, version="0.4.12")))

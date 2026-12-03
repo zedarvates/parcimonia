@@ -52,5 +52,22 @@
     "source": "src/tiberium_ai/sequential_plans.py",
     "project": "parcimonia",
     "sha256": "14266d7e3adcf94580dcdb42cf92421680cddc27e9e2e35abd8650598e4aefcd"
+  },
+  "_vendor/decision_json.py": {
+    "source": "src/tiberium_ai/decision_json.py",
+    "project": "parcimonia",
+    "sha256": "9c2dbc8c5446ba676f5514902ecc2631d6619b211e1c008bd962d30660870718"
+  },
+  "_vendor/probe_planning.py": {
+    "source": "src/tiberium_ai/probe_planning.py",
+    "project": "parcimonia",
+    "sha256": "24c0dfc6cb0c785848bb89f6bf4100f668a4428ef8e1eaa473bb527020f5c9af",
+    "source_sha256": {
+      "src/tiberium_ai/probe_planning.py": "8cc56f8679558af52767d1d208ed61c0514a8813097844e23ba93fda02f9a553"
+    },
+    "upstream_sha256": "8cc56f8679558af52767d1d208ed61c0514a8813097844e23ba93fda02f9a553",
+    "local_modifications": [
+      "Import the same validation helpers from the vendored compute_advisor module."
+    ]
   }
 }

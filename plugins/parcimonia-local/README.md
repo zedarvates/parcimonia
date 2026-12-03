@@ -1,4 +1,4 @@
-# Parcimonia Local 0.4.5 — candidat
+# Parcimonia Local 0.4.12 — candidat
 
 Proposer des routes de calcul et des fichiers utiles à partir de mesures et de sources vérifiées par empreinte.
 
@@ -14,8 +14,46 @@ Pour tester dans Codex, ajouter le dossier à un marketplace local puis installe
 le plugin et ouvrir une nouvelle session qui le charge. La découverte des outils
 et un appel réel dans cette session sont nécessaires pour qualifier cette surface.
 Les outils se nomment `parcimonia_local_plan`, `parcimonia_local_hardware`,
-`parcimonia_local_context`, `parcimonia_local_observations` et
-`parcimonia_local_reconnect` et `parcimonia_local_sequential_plans`.
+`parcimonia_local_context`, `parcimonia_local_observations`,
+`parcimonia_local_reconnect`, `parcimonia_local_sequential_plans`,
+`parcimonia_local_screenshot_progress`, `parcimonia_local_probe_plan`,
+`parcimonia_local_probe_result`, `parcimonia_local_probe_continue`,
+`parcimonia_local_probe_advise_two` et `parcimonia_local_probe_follow_two`.
+
+Les outils de sonde classent des vérifications déclarées, puis réexaminent les
+hypothèses à partir d'une preuve binaire liée au plan. Utiliser l'empreinte
+`report_sha256` et la date `reviewed_at` du plan pour relire son résultat.
+L'horloge du plugin évalue la fraîcheur des observations.
+
+`parcimonia_local_probe_continue` reçoit la requête et le modèle d'origine
+ainsi que la liste ordonnée des essais. Chaque essai contient son reçu,
+l'empreinte attendue du plan et la date du plan. Si une preuve expire, le
+rejeu s'arrête à cet essai. Les hypothèses écartées par cet essai et par les
+suivants redeviennent possibles. Une éventuelle sonde suivante figure dans
+`next_plan`.
+Avec `objective: "verify_requirements"`, commencer avec `trials: []`. Ce
+mode poursuit les preuves manquantes après avoir isolé une seule hypothèse.
+Conserver cet objectif et les mêmes plafonds par sonde à chaque rejeu.
+Les champs `max_total_estimated_cost` et `max_total_estimated_latency_ms`
+ajoutent des plafonds pour l'ensemble du rejeu. Avec ces plafonds, partir
+d'une liste vide et conserver le budget d'origine à chaque appel.
+Si plusieurs sondes restent à départager, `choice_plan` décrit le front.
+Indiquer le choix par `preferred_probe_id`, puis conserver ce champ avec
+le reçu de la sonde choisie lors des rejeux.
+
+`parcimonia_local_probe_advise_two` compare une ou deux sondes sous plafonds
+cumulés de coût et de délai. Une fois le choix explicite, appeler
+`parcimonia_local_probe_follow_two` avec la requête et le modèle d'origine,
+la même sélection et les reçus ordonnés. Commencer avec `trials: []` pour
+obtenir le premier plan. Les deux outils utilisent l'horloge de l'hôte.
+Les champs sont décrits dans `docs/OBSERVATION_PROBE_PLANNING.md`.
+
+Utiliser `objective: "verify_requirements"` pour privilégier la couverture
+des exigences si les sondes réussissent. Garder ce champ dans `selection`
+pour rejouer les reçus de ce choix.
+Ce mode peut demander une confirmation même si une seule hypothèse reste
+possible. Si un résultat valide contredit la seule issue prévue par le
+modèle, le rapport signale `model_conflict` et rouvre les hypothèses.
 
 `parcimonia_local_sequential_plans` contrôle les étapes, les dépendances et les
 budgets d'alternatives poursuivant le même objectif. Le résultat conserve

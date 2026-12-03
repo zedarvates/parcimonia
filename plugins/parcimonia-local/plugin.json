@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "parcimonia-local",
-  "version": "0.4.5",
+  "version": "0.4.12",
   "description": "Proposer calcul et contexte, puis contrôler la fraîcheur et la cohérence des observations fournies.",
   "author": {
     "name": "Sylvain Galliez"

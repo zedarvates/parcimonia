@@ -12,6 +12,11 @@ import sys
 
 from ..reflex import InjectedReflexBackend
 from .._version import __version__
+from ..local_compute import fields
+from ..probe_planning import (
+    advise_two_observation_probes, continue_binary_probe_chain, follow_two_probe_advice,
+    plan_observation_probes, review_binary_probe_result,
+)
 from ..registry import _reject_constant, _reject_duplicate_keys
 from .. import defense_review
 from .benchmark import compare_pipelines
@@ -27,6 +32,8 @@ from .recipes import (audit_skills, check_rules, classify_feedback, compact_cont
 
 
 MAX_INPUT_BYTES = 16 * 1024 * 1024
+PROBE_INPUT_FIELDS = ("observation_request", "planning_model")
+PROBE_INPUT_OPTIONS = ("now", "max_estimated_latency_ms", "max_estimated_cost")
 
 
 def _finite_float(text):
@@ -57,7 +64,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("recipe", choices=["index", "usage", "audit-skills", "skill", "rank",
                    "compact", "review", "rules", "requirements", "feedback", "browser", "compare",
                    "attention", "novelty", "source-search", "defense-review", "release-inventory",
-                   "review-plan", "review-status", "acceptance-cost"])
+                   "review-plan", "review-status", "acceptance-cost",
+                   "probe-plan", "probe-result", "probe-continue", "probe-advise-two", "probe-follow-two"])
     p.add_argument("--input", type=Path, help="JSON file; otherwise read stdin")
     p.add_argument("--db", type=Path, help="explicit local SQLite path for skill operations")
     p.add_argument("--answers", type=Path, help="normalized recorded Reflex answers (offline)")
@@ -81,6 +89,30 @@ def main(argv: list[str] | None = None) -> int:
             run = defense_review.review if args.recipe == "defense-review" else defense_review.inventory
             result = run(**data)
             print(json.dumps({"result": result, "calls": 0}, ensure_ascii=False, allow_nan=False))
+            return 0
+        if args.recipe in ("probe-plan", "probe-result", "probe-continue", "probe-advise-two", "probe-follow-two"):
+            if args.answers or args.allow_network:
+                raise ValueError("probe recipes are offline")
+            if args.recipe == "probe-plan":
+                fields(data, PROBE_INPUT_FIELDS, PROBE_INPUT_OPTIONS)
+                result = plan_observation_probes(**data)
+            elif args.recipe == "probe-result":
+                fields(data, (*PROBE_INPUT_FIELDS, "receipt", "expected_plan_sha256", "planned_at"),
+                       PROBE_INPUT_OPTIONS)
+                result = review_binary_probe_result(**data)
+            elif args.recipe == "probe-continue":
+                fields(data, (*PROBE_INPUT_FIELDS, "trials"),
+                       (*PROBE_INPUT_OPTIONS, "objective", "max_total_estimated_cost", "max_total_estimated_latency_ms",
+                        "preferred_probe_id"))
+                result = continue_binary_probe_chain(**data)
+            elif args.recipe == "probe-advise-two":
+                fields(data, (*PROBE_INPUT_FIELDS, "max_total_estimated_cost", "max_total_estimated_latency_ms"),
+                       ("now", "objective"))
+                result = advise_two_observation_probes(**data)
+            else:
+                fields(data, (*PROBE_INPUT_FIELDS, "selection", "trials"), ("now",))
+                result = follow_two_probe_advice(**data)
+            print(json.dumps({"result": result, "calls": 0}, ensure_ascii=True, allow_nan=False))
             return 0
         if args.answers and args.allow_network:
             raise ValueError("choose offline answers or network")
