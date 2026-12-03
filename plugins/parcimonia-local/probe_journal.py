@@ -136,7 +136,7 @@ class ProbeJournalServer(Server):
             return {"reference_sha256": reference, "report": report}
 
         object_args(args, ("session_id", "reference_sha256"),
-                    ("append_trial", "budget_revision", "preferred_probe_id", "close"))
+                    ("append_trial", "budget_revision", "preferred_probe_id", "close", "export"))
         operation = args.keys() - {"session_id", "reference_sha256"}
         if operation == {"close"} and args["close"] is True:
             if row is not None:
@@ -145,7 +145,8 @@ class ProbeJournalServer(Server):
                 db.execute("DELETE FROM sessions WHERE id=?", (session_id,))
             return {"status": "closed"}
 
-        if "close" in operation or ("append_trial" in operation and len(operation) != 1):
+        if ("close" in operation or ("append_trial" in operation and len(operation) != 1)
+                or ("export" in operation and (operation != {"export"} or args["export"] is not True))):
             raise ValueError("invalid journal operation")
         if row is None:
             raise ToolInputError("journal_session_missing")
@@ -157,6 +158,10 @@ class ProbeJournalServer(Server):
         retry = command in state["accepted_appends"]
         if args["reference_sha256"] != reference and not retry:
             raise ToolInputError("journal_reference_stale")
+        if operation == {"export"}:
+            transcript = {"scope": state["scope"], "trials": state["trials"]}
+            return {"reference_sha256": reference, "transcript": transcript,
+                    "transcript_sha256": canonical_digest(transcript), "auto_act_allowed": False}
         adding = "append_trial" in operation and not retry
         if adding:
             trial = args["append_trial"]

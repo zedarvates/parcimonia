@@ -176,3 +176,9 @@ Une consultation ouvre le journal en lecture seule et ne crée pas de fichier
 si le journal manque. Elle lit le dernier point de reprise validé. Les
 opérations d’écriture gardent leur transaction SQLite exclusive entre
 écrivains.
+
+Pour sauvegarder la boucle, envoyer son UUID, sa référence courante et
+`export: true`. La réponse contient `transcript` et son empreinte
+`transcript_sha256`. Dans un nouveau journal, envoyer les champs `scope` et
+`trials` du transcript avec l’UUID choisi. L’export reflète l’historique
+accepté, même si les preuves ont expiré depuis. La restauration les revérifie.

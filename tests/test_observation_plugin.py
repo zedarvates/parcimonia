@@ -184,6 +184,8 @@ runpy.run_path(server, run_name="__main__")
     second = _trial(plan, observation("second", requirement_id="position", observed_at=1003))
     limited = call({**session, "reference_sha256": response_ref, "append_trial": second}, 1004)["structuredContent"]
     assert limited["report"]["status"] == "abstained"
+    snapshot = call({**session, "reference_sha256": limited["reference_sha256"], "export": True},
+                    1004)["structuredContent"]
     option, = limited["report"]["chain_budget"]["revision_options"]
     revision = option["budget_revision"]
     raised = call({**session, "reference_sha256": limited["reference_sha256"], "budget_revision": revision},
@@ -201,7 +203,15 @@ runpy.run_path(server, run_name="__main__")
     # Restore a budget-limited prefix in a fresh journal, then continue it.
     restored_journal = tmp_path / "restored.sqlite"
     history = [accepted["append_trial"], second]
-    restore_args = {**session, "scope": scope, "trials": history}
+    assert snapshot == {"reference_sha256": limited["reference_sha256"], "transcript": {"scope": scope, "trials": history},
+                        "transcript_sha256": digest({"scope": scope, "trials": history}), "auto_act_allowed": False}
+    complete_export = {**session, "reference_sha256": final["reference_sha256"], "export": True}
+    assert call(complete_export, 1062)["structuredContent"]["transcript"]["trials"] == history + [last]
+    rejected_with(call({**complete_export, "reference_sha256": opened["reference_sha256"]}, 1004),
+                  "journal_reference_stale", "use_current_reference")
+    rejected_with(call({**complete_export, "budget_revision": revision}, 1004), "invalid_arguments", "check_tool_input_schema")
+    assert saved_trials() == history + [last]
+    restore_args = {**session, **snapshot["transcript"]}
     rejected_with(call(restore_args, 1062, database=restored_journal),
                   "journal_transcript_not_replayed", "review_transcript")
     duplicate = {**restore_args, "trials": [history[0], *history]}

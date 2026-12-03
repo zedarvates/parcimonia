@@ -35,3 +35,7 @@ de ce profil au fichier et à ses fichiers adjacents. Une référence ou un UUID
 ne remplace pas ces permissions. Les données persistent après l’arrêt du
 serveur. Fermer explicitement les boucles terminées pour libérer leur place.
 Tenir compte des sauvegardes et copies du journal lors de leur retrait.
+
+Un export explicite du journal renvoie la requête et les reçus au client.
+Conserver ce transcript sous les mêmes permissions que le journal. Il ne
+contient pas les clés internes de rejeu des ajouts.
