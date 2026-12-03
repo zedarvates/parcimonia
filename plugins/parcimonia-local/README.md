@@ -148,9 +148,11 @@ seule ou avec `budget_revision` et/ou `preferred_probe_id`. Reporter l’option
 choisie dans le reçu suivant selon les règles de `probe-continue`. Seuls les
 essais appliqués sont ajoutés au journal.
 
-Si la réponse au dernier ajout est perdue, rejouer la même requête sur le
-même journal. Le rapport est recalculé avec l’heure de reprise. Garder une
-copie du transcript pour le rejeu standard `probe-continue`, notamment si le
-journal est absent ou incompatible après une mise à jour. Pour retirer une
+Si la réponse à un ajout est perdue, rejouer la même requête sur le même
+journal, avec sa référence d’origine. Un ajout déjà accepté reste unique
+même si d’autres reçus sont arrivés entre-temps. La réponse donne la référence
+courante et le verdict recalculé avec l’heure de reprise. Garder une copie du
+transcript pour le rejeu standard `probe-continue`, notamment si le journal
+est absent ou incompatible après une mise à jour. Pour retirer une
 boucle du journal, envoyer son UUID, sa référence courante et `close: true`.
 Le journal accepte jusqu’à 16 boucles, avec 512 Kio sérialisés par boucle.

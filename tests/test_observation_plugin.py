@@ -113,6 +113,17 @@ runpy.run_path(server, run_name="__main__")
     foreign_bytes = foreign.read_bytes()
     assert call({**session, "scope": scope}, database=foreign)["isError"]
     assert foreign.read_bytes() == foreign_bytes
+
+    previous = tmp_path / "previous-format.sqlite"
+    with closing(sqlite3.connect(previous)) as db:
+        db.execute("PRAGMA application_id=1347441218")
+        db.execute("PRAGMA user_version=1")
+        db.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, checkpoint TEXT, reference TEXT, last_append TEXT)")
+        db.execute("INSERT INTO sessions VALUES ('prior', '{}', 'prior-reference', NULL)")
+        db.commit()
+    previous_bytes = previous.read_bytes()
+    assert call({**session, "scope": scope}, database=previous)["isError"]
+    assert previous.read_bytes() == previous_bytes
     plan = opened["report"]["next_plan"]
     measured = observation("first", observed_at=1001)
     trial = _trial(plan, measured)
@@ -160,6 +171,22 @@ runpy.run_path(server, run_name="__main__")
     expected = continue_binary_probe_chain(**scope, trials=[accepted["append_trial"], second, last], now=1006)
     assert final["report"] == probe_replay_report(expected, "next_step")
     assert final["report"]["status"] == "ready" and len(saved_trials()) == 3
+
+    # Delayed retransmissions of the first accepted request can arrive after
+    # later receipts. They see the current verified head without writing.
+    with closing(sqlite3.connect(journal)) as db:
+        checkpoint = db.execute("SELECT checkpoint FROM sessions").fetchone()[0]
+    assert len(json.loads(checkpoint)["accepted_appends"]) == 3
+    assert call(accepted, 1006)["structuredContent"] == final
+    assert call(dict(reversed(list(accepted.items()))), 1006)["structuredContent"] == final
+    modified = deepcopy(accepted)
+    modified["append_trial"]["receipt"]["observation"]["id"] = "modified-after-advance"
+    assert call(modified, 1006)["isError"]
+    late = call(accepted, 1062)["structuredContent"]
+    assert late["reference_sha256"] == final["reference_sha256"]
+    assert late["report"]["status"] == "undetermined"
+    with closing(sqlite3.connect(journal)) as db:
+        assert db.execute("SELECT checkpoint FROM sessions").fetchone()[0] == checkpoint
     close = {**session, "reference_sha256": final["reference_sha256"], "close": True}
     assert call(close)["structuredContent"] == {"status": "closed"}
     assert call(close)["structuredContent"] == {"status": "closed"}

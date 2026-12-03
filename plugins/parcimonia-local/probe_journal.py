@@ -12,7 +12,7 @@ from _vendor.mcp_runtime import Server, dumps, object_args
 
 TOOL = "parcimonia_local_probe_journal"
 APPLICATION_ID = 0x50505242
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAX_SESSIONS = 16
 MAX_CHECKPOINT_BYTES = 512 * 1024
 
@@ -74,7 +74,7 @@ class ProbeJournalServer(Server):
                 db.execute(f"PRAGMA application_id={APPLICATION_ID}")
                 db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 db.execute("""CREATE TABLE sessions (
-                    id TEXT PRIMARY KEY, checkpoint TEXT NOT NULL, reference TEXT NOT NULL, last_append TEXT
+                    id TEXT PRIMARY KEY, checkpoint TEXT NOT NULL, reference TEXT NOT NULL
                 )""")
             elif (application, version) != (APPLICATION_ID, SCHEMA_VERSION):
                 raise OSError("file is not a compatible probe journal")
@@ -93,14 +93,14 @@ class ProbeJournalServer(Server):
         session_id = args.get("session_id")
         if not isinstance(session_id, str) or str(UUID(session_id)) != session_id:
             raise ValueError("expected a canonical session UUID")
-        row = db.execute("SELECT checkpoint, reference, last_append FROM sessions WHERE id=?", (session_id,)).fetchone()
+        row = db.execute("SELECT checkpoint, reference FROM sessions WHERE id=?", (session_id,)).fetchone()
 
         if "scope" in args:
             object_args(args, ("session_id", "scope"))
             if not isinstance(args["scope"], dict) or {"trials", "report_detail", "budget_revision",
                                                        "preferred_probe_id"} & args["scope"].keys():
                 raise ValueError("invalid scope")
-            state = {"scope": args["scope"], "trials": []}
+            state = {"scope": args["scope"], "trials": [], "accepted_appends": []}
             reference = self.reference(session_id, state)
             if row is not None and row[1] != reference:
                 raise ValueError("session already exists")
@@ -108,7 +108,7 @@ class ProbeJournalServer(Server):
             if row is None:
                 if db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] >= MAX_SESSIONS:
                     raise ValueError("journal session limit")
-                db.execute("INSERT INTO sessions VALUES (?, ?, ?, NULL)",
+                db.execute("INSERT INTO sessions VALUES (?, ?, ?)",
                            (session_id, encode_checkpoint(state), reference))
             return {"reference_sha256": reference, "report": report}
 
@@ -124,12 +124,12 @@ class ProbeJournalServer(Server):
 
         if row is None or "close" in operation or ("append_trial" in operation and len(operation) != 1):
             raise ValueError("invalid journal operation")
-        encoded, reference, last_append = row
+        encoded, reference = row
         state = json.loads(encoded)
         if self.reference(session_id, state) != reference:
             raise ValueError("incompatible journal state")
         command = canonical_digest(args)
-        retry = command == last_append
+        retry = command in state["accepted_appends"]
         if args["reference_sha256"] != reference and not retry:
             raise ValueError("stale reference")
         adding = "append_trial" in operation and not retry
@@ -144,9 +144,10 @@ class ProbeJournalServer(Server):
             # A stale prefix must never hide an unreviewed submitted trial.
             if report["applied_trials"] != len(state["trials"]):
                 raise ValueError("trial was not applied")
+            state["accepted_appends"].append(command)
             reference = self.reference(session_id, state)
-            db.execute("UPDATE sessions SET checkpoint=?, reference=?, last_append=? WHERE id=?",
-                       (encode_checkpoint(state), reference, command, session_id))
+            db.execute("UPDATE sessions SET checkpoint=?, reference=? WHERE id=?",
+                       (encode_checkpoint(state), reference, session_id))
         return {"reference_sha256": reference, "report": report}
 
 
