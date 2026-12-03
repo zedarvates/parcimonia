@@ -174,6 +174,24 @@ la sonde de ce reçu si son plan a été vérifié, puis le rejeu s'arrête.
 ignorés. Ces sommes décrivent les estimations déclarées. Pour comparer à
 l'avance plusieurs parcours à deux sondes, utiliser `probe-advise-two`.
 
+Après avoir réexaminé des reçus, il est possible de relever un plafond
+cumulé sans réémettre les plans précédents. Garder les plafonds d'origine
+au niveau principal. Ajouter une `budget_revision` contenant
+`expected_reviewed_receipts_sha256` (repris de `chain_budget`) et le nouveau
+plafond de coût, de délai ou les deux. Seuls les plafonds déjà fixés
+peuvent être relevés. Le plan suivant engage la révision et les
+estimations déjà imputées restent déduites. Recopier la révision dans
+l'entrée `trials` du plan correspondant lors des rejeux suivants. Si une
+preuve antérieure expire, la révision située après cette preuve ne
+s'applique pas.
+
+Si la boucle s'abstient uniquement à cause du plafond cumulé pour une
+sonde donnée, `chain_budget.revision_options` peut proposer le plus petit
+relèvement utilisable pour cette sonde. L'option fournit une
+`budget_revision` liée aux reçus déjà réexaminés. Les estimations inconnues
+et les plafonds requis hors des bornes du format restent sans proposition.
+Les plafonds par sonde et les exigences de preuve continuent à s'appliquer.
+
 Si la boucle renvoie `needs_preference`, les sondes à départager figurent
 dans `choice_plan.frontier_probe_ids` en mode couverture et dans
 `next_plan.frontier_probe_ids` en mode diagnostic. Renvoyer le même
@@ -187,6 +205,14 @@ réexaminer la preuve. Si une preuve expire, les hypothèses que cet essai
 avait écartées redeviennent possibles et les essais suivants ne sont pas
 appliqués. `submitted_trials`, `reviewed_trials` et `applied_trials` indiquent
 jusqu'où le rejeu a pu aller.
+
+Une retransmission canonique du même essai garde sa première position
+et compte une seule fois dans le calcul des preuves et du budget.
+`duplicate_trials` compte ces retransmissions et `submitted_trials`
+inclut toutes les entrées reçues. Modifier le reçu, le plan ou une
+option de rejeu donne un essai distinct, soumis à la vérification normale.
+La limite de 32 éléments inclut les retransmissions. Le suivi d'une
+sélection à deux sondes accepte au plus deux essais distincts.
 
 `next_plan` contient la proposition suivante quand le rejeu permet d'avancer.
 Après une exclusion, le calcul repart des hypothèses restantes et se limite
@@ -351,6 +377,41 @@ Dans Codex, les mêmes parcours sont accessibles via
 `parcimonia_local_probe_advise_two` et `parcimonia_local_probe_follow_two`.
 Le plugin utilise l'horloge de l'hôte. Le champ `now` est réservé à la CLI.
 
-Qualification sur Python 3.12.14 : **4 228 tests et 100 sous-tests passent**,
-dont 62 tests du nouveau comparateur. Cette branche part de la PR #40 ; les
-raccords runtime et RAM des PR #41 et #45 sont des propositions séparées.
+Les deux commandes et outils de rejeu acceptent `report_detail: "compact"`.
+Cette projection garde le verdict, les états des exigences, les motifs de
+refus, le budget et les empreintes des plans. Le champ
+`full_report_sha256` désigne le rapport complet calculé avec la même date
+de réexamen. Pour établir un reçu, utiliser toujours
+`next_plan.report_sha256` et `next_plan.reviewed_at`. En cas de compromis,
+les candidats du front restent visibles. Le rapport complet reste le
+format par défaut.
+
+`probe-plan` et `probe-advise-two` acceptent aussi ce champ. Le
+`report_sha256` du format compact reste celui du rapport de planification
+complet. Utiliser cette empreinte comme `expected_plan_sha256` pour la
+sonde ou `expected_advice_sha256` pour épingler une sélection à deux sondes.
+Les options admissibles et le score retenu restent visibles.
+
+`probe-result` accepte aussi le format compact. Le rapport conserve
+l'issue, les empreintes du plan et du reçu, les hypothèses retenues
+et écartées ainsi que les motifs de refus. `full_report_sha256` désigne
+la relecture complète effectuée à la même date.
+
+Depuis Parcimonia Local 0.4.20, les cinq outils acceptent aussi
+`report_detail: "next_step"`. Ce format conserve les verdicts, la
+revue des observations, les choix, les budgets et les champs
+nécessaires pour soumettre le reçu suivant. La sonde déjà choisie
+expose son ID, ses exigences et ses estimations. Les détails de
+calcul et certaines empreintes intermédiaires sont dans le rapport
+complet. Si le meilleur score et le meilleur score issu du front
+immédiat sont égaux, seul `best_score` apparaît. Si le front du
+plan ne contient que la sonde choisie, son ID apparaît dans
+`next_probe`.
+
+Pour retrouver le rapport complet d'une exécution passée, conserver
+les arguments d'origine et repasser par la CLI avec `now` égal à
+`reviewed_at` et `report_detail: "full"`. Passer l'empreinte reçue
+à `--expect-report-sha256`, en prenant `report_sha256` pour les
+plans et conseils et `full_report_sha256` pour les rapports de
+relecture. Si le rapport complet recalculé porte une autre empreinte,
+la CLI renvoie `report_sha256_mismatch` (code 2).

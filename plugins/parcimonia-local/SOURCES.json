@@ -56,16 +56,16 @@
   "_vendor/decision_json.py": {
     "source": "src/tiberium_ai/decision_json.py",
     "project": "parcimonia",
-    "sha256": "9c2dbc8c5446ba676f5514902ecc2631d6619b211e1c008bd962d30660870718"
+    "sha256": "19ad5e4217ce7f655c5c5e0c6c3f38f93eb4cb5285de7c22f6900de0b8941b19"
   },
   "_vendor/probe_planning.py": {
     "source": "src/tiberium_ai/probe_planning.py",
     "project": "parcimonia",
-    "sha256": "24c0dfc6cb0c785848bb89f6bf4100f668a4428ef8e1eaa473bb527020f5c9af",
+    "sha256": "9d6dff05e88ffebf29b4fd55e647a0fcb3c88f162e41e3c7978b28e5f8081f93",
     "source_sha256": {
-      "src/tiberium_ai/probe_planning.py": "8cc56f8679558af52767d1d208ed61c0514a8813097844e23ba93fda02f9a553"
+      "src/tiberium_ai/probe_planning.py": "0da9868c507c847672827bd8ccd8fbe1384f4e091e6e58519d1a2f529d8b5323"
     },
-    "upstream_sha256": "8cc56f8679558af52767d1d208ed61c0514a8813097844e23ba93fda02f9a553",
+    "upstream_sha256": "0da9868c507c847672827bd8ccd8fbe1384f4e091e6e58519d1a2f529d8b5323",
     "local_modifications": [
       "Import the same validation helpers from the vendored compute_advisor module."
     ]

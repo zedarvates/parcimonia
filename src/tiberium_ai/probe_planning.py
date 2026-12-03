@@ -8,7 +8,10 @@ calculation deterministic; otherwise the existing reviewer reads its clock.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+from copy import deepcopy
 from fractions import Fraction
+from math import ceil, inf, nextafter
 
 from .decision_json import canonical_digest as digest, canonical_json
 from .local_compute import fields, number
@@ -34,13 +37,16 @@ def _label(value, name):
 
 def _bounded(value):
     # Count serialized occurrences, including shared Python objects and keys,
-    # before canonical JSON can expand them. This is a lower byte bound; the
-    # final serialization still enforces the complete encoded size below.
+    # before canonical JSON can expand them. Use a conservative encoded upper
+    # bound for plain JSON values and byte-exact encoding near the limit.
     pending = [(value, 0)]
     visited = 0
     minimum_bytes = 0
+    maximum_bytes = 0
+    plain_values = True
     while pending:
         item, depth = pending.pop()
+        kind = type(item)
         visited += 1
         minimum_bytes += 1
         if visited > MAX_INPUT_NODES:
@@ -54,17 +60,33 @@ def _bounded(value):
                 minimum_bytes += len(item.encode("utf-8"))
             except UnicodeError:
                 raise ValueError("probe planning input must be finite JSON") from None
-        if minimum_bytes > MAX_INPUT_BYTES:
-            raise ValueError("probe planning input exceeds 1 MiB")
-        if isinstance(item, (dict, list, tuple)):
+            # A code point needs at most six bytes including control escapes.
+            maximum_bytes += 2 + 6 * len(item)
+            plain_values = plain_values and kind is str
+        elif item is None or kind is bool:
+            maximum_bytes += 5
+        elif isinstance(item, (int, float)):
+            number(item, "input number")
+            maximum_bytes += 32
+            plain_values = plain_values and (kind is int or kind is float)
+        elif isinstance(item, (dict, list, tuple, Mapping)):
             if len(item) > 256:
                 raise ValueError("probe planning collection exceeds 256 entries")
-            children = item.values() if isinstance(item, dict) else item
-            pending.extend((child, depth + 1) for child in children)
-            if isinstance(item, dict):
+            if kind is dict or isinstance(item, Mapping):
+                maximum_bytes += 2 + 2 * len(item)
                 pending.extend((key, depth + 1) for key in item)
-        elif isinstance(item, (int, float)) and not isinstance(item, bool):
-            number(item, "input number")
+                pending.extend((child, depth + 1) for child in item.values())
+                plain_values = plain_values and kind is dict and all(type(key) is str for key in item)
+            else:
+                maximum_bytes += 2 + len(item)
+                pending.extend((child, depth + 1) for child in item)
+                plain_values = plain_values and (kind is list or kind is tuple)
+        else:
+            plain_values = False
+        if minimum_bytes > MAX_INPUT_BYTES:
+            raise ValueError("probe planning input exceeds 1 MiB")
+    if plain_values and maximum_bytes <= MAX_INPUT_BYTES:
+        return
     try:
         encoded = canonical_json(value).encode("utf-8")
     except (TypeError, UnicodeError, ValueError):
@@ -126,28 +148,90 @@ def _validate_model(model, request, request_hash, *, verification_only=False):
     return models
 
 
-def _dominates(left, right):
-    # A null in either cost dimension makes these rows incomparable. Identical
-    # nulls are not equality evidence, and estimates never become measurements.
+def _frontier_ids(candidates):
     names = ("worst_case_remaining_hypotheses", "estimated_latency_ms", "estimated_cost")
-    if any(left[name] is None or right[name] is None for name in names):
-        return False
-    pairs = [(Fraction(left[name]), Fraction(right[name])) for name in names]
-    return all(a <= b for a, b in pairs) and any(a < b for a, b in pairs)
+    eligible = [row for row in candidates if row["selectable"]]
+    comparable = {}
+    for row in eligible:
+        score = tuple(row[name] for name in names)
+        if None not in score:
+            comparable[row["id"]] = score
+
+    # Python compares finite ints and floats without rounding ints to float.
+    # Exact rational arithmetic is still needed for cumulative budget sums.
+    dominated = {
+        identifier
+        for identifier, score in comparable.items()
+        if any(other != score and all(left <= right for left, right in zip(other, score))
+               for other in comparable.values())
+    }
+    return [row["id"] for row in eligible if row["id"] not in dominated]
 
 
 def _estimated_number(value):
     return int(value) if value.denominator == 1 else float(value)
 
 
+def _budget_revision_options(candidates, budget):
+    if not budget["receipts"]:
+        return []
+    prefix = digest(budget["receipts"])
+    fields_by_dimension = {"cost": ("estimated_cost", "max_total_estimated_cost"),
+                           "latency": ("estimated_latency_ms", "max_total_estimated_latency_ms")}
+    options = []
+    for row in candidates:
+        revision = {"expected_reviewed_receipts_sha256": prefix}
+        for dimension, limit in budget["limits"].items():
+            estimate_field, limit_field = fields_by_dimension[dimension]
+            estimate = row[estimate_field]
+            if estimate is None:
+                break
+            required = budget["spent"][dimension] + Fraction(estimate)
+            if required > 10 ** 18:
+                break
+            if required > Fraction(limit):
+                rounded = float(required)
+                if Fraction(rounded) < required:
+                    rounded = nextafter(rounded, inf)
+                # Integers are exact beyond the range of consecutive floats.
+                revision[limit_field] = min(ceil(required), rounded)
+        else:
+            if len(revision) > 1:
+                options.append({"probe_id": row["id"], "budget_revision": revision})
+    return options
+
+
 def _chain_budget_report(budget):
-    return {
-        "limits": budget["limits"],
+    report = {
+        "limits": dict(budget["limits"]),
         "reviewed_estimates": {name: _estimated_number(spent) for name, spent in budget["spent"].items()},
         "remaining_estimates": {name: _estimated_number(Fraction(limit) - budget["spent"][name])
                                 for name, limit in budget["limits"].items()},
         "reviewed_receipts_sha256": digest(budget["receipts"]),
     }
+    if budget["revisions"]:
+        report["revisions_sha256"] = digest(budget["revisions"])
+    return report
+
+
+def _revise_chain_budget(budget, revision):
+    fields(revision, ("expected_reviewed_receipts_sha256",),
+           ("max_total_estimated_cost", "max_total_estimated_latency_ms"))
+    if budget is None or not budget["receipts"]:
+        raise ValueError("budget revision requires an existing budget and reviewed receipts")
+    if revision["expected_reviewed_receipts_sha256"] != digest(budget["receipts"]):
+        raise ValueError("budget revision does not bind the reviewed receipt prefix")
+    updates = {}
+    for name, field in (("cost", "max_total_estimated_cost"), ("latency", "max_total_estimated_latency_ms")):
+        if field in revision:
+            limit = number(revision[field], "revised estimated " + name)
+            if name not in budget["limits"] or Fraction(limit) <= Fraction(budget["limits"][name]):
+                raise ValueError("budget revision must raise an existing limit")
+            updates[name] = limit
+    if not updates:
+        raise ValueError("budget revision must raise an existing limit")
+    budget["limits"].update(updates)
+    budget["revisions"].append(digest(revision))
 
 
 def plan_observation_probes(observation_request, planning_model, *,
@@ -234,9 +318,7 @@ def plan_observation_probes(observation_request, planning_model, *,
             "worst_case_eliminated_hypotheses": eliminated,
             "selectable": not reasons, "reasons": sorted(reasons),
         })
-    eligible = [row for row in candidates if row["selectable"]]
-    front = [row["id"] for row in eligible
-             if not any(_dominates(other, row) for other in eligible if other is not row)]
+    front = _frontier_ids(candidates)
     if observation_review["status"] in ("blocked", "ready"):
         status = observation_review["status"]
     else:
@@ -486,6 +568,16 @@ def _verification_only(context):
     return any({row["id"] for row in probe["outcomes"]} == {"pass"} for probe in model["probes"])
 
 
+def _distinct_trials(trials):
+    if len(trials) < 2:
+        return trials
+    unique = {}
+    for trial in trials:
+        # A change in the plan pin, proof or replay options is a new submission.
+        unique.setdefault(digest(trial), trial)
+    return list(unique.values())
+
+
 def follow_two_probe_advice(observation_request, planning_model, selection, trials, *, now=None):
     """Pin one offered policy and replay up to two receipts under that choice."""
     _bounded({"observation_request": observation_request, "planning_model": planning_model,
@@ -499,7 +591,11 @@ def follow_two_probe_advice(observation_request, planning_model, selection, tria
     if second is not None:
         _label(second, "second probe ID")
     probe_ids = (first,) if second is None else (first, second)
-    if not isinstance(trials, list) or len(trials) > len(probe_ids):
+    if not isinstance(trials, list) or len(trials) > 32:
+        raise ValueError("two-probe replay requires 0..32 submitted trials")
+    submitted = trials
+    trials = _distinct_trials(submitted)
+    if len(trials) > len(probe_ids):
         raise ValueError("receipts exceed the selected policy horizon")
     for trial in trials:
         fields(trial, ("receipt", "expected_plan_sha256", "planned_at"))
@@ -595,11 +691,13 @@ def follow_two_probe_advice(observation_request, planning_model, selection, tria
     result = {
         "schema": "parcimonia.two-probe-follow/v1", "status": status, "reviewed_at": review_time,
         "advice_sha256": advice["report_sha256"], "selection_sha256": selection_sha256,
-        "trials_sha256": digest(trials), "submitted_trials": len(trials),
+        "trials_sha256": digest(submitted), "submitted_trials": len(submitted),
         "reviewed_trial_sha256s": reviewed, "applied_trials": applied,
         "remaining_hypothesis_ids": sorted(remaining), "observation_review": review, "next_plan": next_plan,
         "auto_act_allowed": False, "model_trust": advice["model_trust"], "evidence_trust": review["evidence_trust"],
     }
+    if len(submitted) != len(trials):
+        result["duplicate_trials"] = len(submitted) - len(trials)
     if model_conflict:
         result["model_conflict"] = True
     result["report_sha256"] = digest(result)
@@ -609,9 +707,12 @@ def follow_two_probe_advice(observation_request, planning_model, selection, tria
 def continue_binary_probe_chain(observation_request, planning_model, trials, *, now=None,
                                 max_estimated_latency_ms=None, max_estimated_cost=None, objective="diagnose",
                                 max_total_estimated_cost=None, max_total_estimated_latency_ms=None,
-                                preferred_probe_id=None):
+                                preferred_probe_id=None, budget_revision=None):
     """Recheck the receipts since the original plan before proposing another probe."""
-    _bounded({"observation_request": observation_request, "planning_model": planning_model, "trials": trials})
+    payload = {"observation_request": observation_request, "planning_model": planning_model, "trials": trials}
+    if budget_revision is not None:
+        payload["budget_revision"] = budget_revision
+    _bounded(payload)
     if objective not in ("diagnose", "verify_requirements"):
         raise ValueError("unsupported probe chain objective")
     coverage = objective == "verify_requirements"
@@ -620,12 +721,15 @@ def continue_binary_probe_chain(observation_request, planning_model, trials, *, 
     requested_limits = {"cost": max_total_estimated_cost, "latency": max_total_estimated_latency_ms}
     limits = {name: number(value, "total estimated " + name) for name, value in requested_limits.items()
               if value is not None}
-    budget = {"limits": limits, "spent": dict.fromkeys(limits, Fraction(0)), "receipts": []} if limits else None
+    budget = {"limits": limits, "spent": dict.fromkeys(limits, Fraction(0)),
+              "receipts": [], "revisions": []} if limits else None
     minimum = 0 if coverage or budget is not None or preferred_probe_id is not None else 1
     if not isinstance(trials, list) or not minimum <= len(trials) <= 32:
         if minimum == 0:
             raise ValueError("probe chain requires 0..32 trials")
         raise ValueError("binary probe chain requires 1..32 trials")
+    submitted = trials
+    trials = _distinct_trials(submitted)
     current_request = observation_request
     current_model = planning_model
     review = review_observations(current_request, now=now)
@@ -638,17 +742,22 @@ def continue_binary_probe_chain(observation_request, planning_model, trials, *, 
     choice_plan = None
     applied = 0
     model_conflict = False
-    budget_rejections = {}
+    budget_rejections = []
     if not trials:
+        if budget_revision is not None:
+            raise ValueError("budget revision requires an existing budget and reviewed receipts")
         first_plan = plan_observation_probes(current_request, current_model, now=review_time,
                                              _preferred_probe_id=preferred_probe_id, **caps)
         remaining = set(planning_model["hypothesis_ids"])
     for trial in trials:
-        fields(trial, ("receipt", "expected_plan_sha256", "planned_at"), ("preferred_probe_id",))
+        fields(trial, ("receipt", "expected_plan_sha256", "planned_at"), ("preferred_probe_id", "budget_revision"))
         planned_at = number(trial["planned_at"], "plan time")
         if previous_observed_at is not None and planned_at < previous_observed_at:
             raise ValueError("a later plan cannot predate the preceding observation")
-        checked = review_binary_probe_result(current_request, current_model, now=review_time, **trial, **caps)
+        if "budget_revision" in trial:
+            _revise_chain_budget(budget, trial["budget_revision"])
+        receipt_args = {key: value for key, value in trial.items() if key != "budget_revision"}
+        checked = review_binary_probe_result(current_request, current_model, now=review_time, **receipt_args, **caps)
         if budget is not None:
             for name, field in (("cost", "estimated_cost"), ("latency", "estimated_latency_ms")):
                 if name in budget["limits"]:
@@ -679,20 +788,22 @@ def continue_binary_probe_chain(observation_request, planning_model, trials, *, 
         if applied == 32 or len(current_request["observations"]) == 128:
             status = "trial_limit_reached"
         else:
+            if budget_revision is not None:
+                _revise_chain_budget(budget, budget_revision)
             plan = first_plan if not trials else plan_observation_probes(
                 current_request, current_model, now=review_time, _preferred_probe_id=preferred_probe_id, **caps,
             )
             status = plan["status"]
             if budget is not None and status == "abstained":
-                budget_rejections = {row["id"]: row["reasons"] for row in plan["candidates"]
-                                     if row["reasons"] and all(reason.endswith("_total_cap") for reason in row["reasons"])}
+                budget_rejections = [row for row in plan["candidates"]
+                                     if row["reasons"] and all(reason.endswith("_total_cap") for reason in row["reasons"])]
             if not coverage or status == "proposed":
                 next_plan = plan
             elif status == "needs_preference":
                 choice_plan = plan
     result = {
         "schema": "parcimonia.binary-probe-chain/v1", "status": status, "reviewed_at": review_time,
-        "trials_sha256": digest(trials), "submitted_trials": len(trials),
+        "trials_sha256": digest(submitted), "submitted_trials": len(submitted),
         "reviewed_trials": len(steps), "applied_trials": applied,
         "remaining_hypothesis_ids": sorted(remaining),
         "excluded_hypothesis_ids": sorted(set(planning_model["hypothesis_ids"]) - remaining),
@@ -700,6 +811,8 @@ def continue_binary_probe_chain(observation_request, planning_model, trials, *, 
         "model_trust": "host_declared_not_independently_verified", "evidence_trust": review["evidence_trust"],
         "auto_act_allowed": False,
     }
+    if len(submitted) != len(trials):
+        result["duplicate_trials"] = len(submitted) - len(trials)
     if coverage:
         result["objective"] = objective
     if choice_plan is not None:
@@ -707,8 +820,106 @@ def continue_binary_probe_chain(observation_request, planning_model, trials, *, 
     if budget is not None:
         result["chain_budget"] = {**_chain_budget_report(budget), "all_submitted_receipts_reviewed": len(steps) == len(trials)}
         if budget_rejections:
-            result["chain_budget"]["rejected_candidates"] = budget_rejections
+            result["chain_budget"]["rejected_candidates"] = {row["id"]: row["reasons"] for row in budget_rejections}
+            if options := _budget_revision_options(budget_rejections, budget):
+                result["chain_budget"]["revision_options"] = options
     if model_conflict:
         result["model_conflict"] = True
     result["report_sha256"] = digest(result)
     return result
+
+
+def _compact_probe_plan(plan):
+    if plan is None:
+        return None
+    fields = ("status", "reviewed_at", "report_sha256", "next_probe", "frontier_probe_ids",
+              "preferred_probe_id", "verification_only")
+    compact = {key: plan[key] for key in fields if key in plan}
+    if plan["status"] == "needs_preference":
+        frontier = set(plan["frontier_probe_ids"])
+        compact["candidates"] = [row for row in plan["candidates"] if row["id"] in frontier]
+    if plan["status"] == "abstained":
+        compact["rejected_candidates"] = {row["id"]: row["reasons"] for row in plan["candidates"] if row["reasons"]}
+    return compact
+
+
+def _compact_observation_review(review):
+    return {
+        "status": review["status"],
+        "requirement_states": {row["id"]: row["state"] for row in review["requirements"]},
+        "attention": {row["id"]: row["reasons"] for row in review["requirements"] if row["reasons"]},
+        "rejected": review["rejected"],
+    }
+
+
+def _next_step_report(compact, schema):
+    """Keep continuation inputs and decisions, leaving audit detail in the full report."""
+    view = deepcopy(compact)
+    view["schema"] = schema
+    for key in ("trials_sha256", "reviewed_trial_sha256s", "observation_review_sha256", "full_report_schema"):
+        view.pop(key, None)
+    for step in view.get("steps", ()):
+        step.pop("report_sha256", None)
+    if "chain_budget" in view:
+        view["chain_budget"].pop("revisions_sha256", None)
+    plan = view if "next_probe" in view else view.get("next_plan")
+    if plan and plan.get("next_probe"):
+        probe = plan["next_probe"]
+        for key in ("hypothesis_count", "worst_case_remaining_hypotheses",
+                    "worst_case_eliminated_hypotheses", "selectable"):
+            probe.pop(key, None)
+        if plan.get("frontier_probe_ids") == [probe["id"]]:
+            del plan["frontier_probe_ids"]
+    if "best_score" in view and view.get("best_from_immediate_frontier") == view["best_score"]:
+        del view["best_from_immediate_frontier"]
+    return view
+
+
+def probe_planning_report(report, report_detail="full"):
+    """Keep the original plan or advice pin in a smaller advisory report."""
+    if report_detail == "full":
+        return report
+    if report_detail not in ("compact", "next_step"):
+        raise ValueError("unsupported probe planning report detail")
+
+    fields = ("status", "reviewed_at", "report_sha256", "objective", "cost_unit", "model_trust", "evidence_trust",
+              "max_total_estimated_cost", "max_total_estimated_latency_ms", "requirements_needing_observation",
+              "first_probe_options", "best_score", "best_from_immediate_frontier", "auto_act_allowed")
+    compact = {key: report[key] for key in fields if key in report}
+    compact["schema"] = "parcimonia.probe-planning-compact/v1"
+    compact["full_report_schema"] = report["schema"]
+    if report["schema"] == "parcimonia.observation-probe-plan/v1":
+        compact.update(_compact_probe_plan(report))
+        compact["observation_review"] = _compact_observation_review(report["observation_review"])
+    if report_detail == "next_step":
+        return _next_step_report(compact, "parcimonia.probe-planning-next-step/v1")
+    return compact
+
+
+def probe_replay_report(report, report_detail="full"):
+    """Project a receipt review or replay into a smaller advisory report."""
+    if report_detail == "full":
+        return report
+    if report_detail not in ("compact", "next_step"):
+        raise ValueError("unsupported probe replay report detail")
+
+    fields = ("status", "reviewed_at", "objective", "trials_sha256", "submitted_trials",
+              "reviewed_trials", "applied_trials", "duplicate_trials", "remaining_hypothesis_ids",
+              "excluded_hypothesis_ids", "steps", "reviewed_trial_sha256s", "chain_budget",
+              "advice_sha256", "selection_sha256", "model_conflict", "model_trust", "evidence_trust",
+              "auto_act_allowed", "plan_sha256", "receipt_sha256", "probe_id", "requirement_id",
+              "outcome", "observation_review_sha256")
+    review = report["observation_review"]
+    compact = {key: report[key] for key in fields if key in report}
+    compact.update({
+        "schema": "parcimonia.probe-replay-compact/v1", "full_report_sha256": report["report_sha256"],
+        "full_report_schema": report["schema"],
+        "observation_review": _compact_observation_review(review),
+    })
+    compact.setdefault("reviewed_at", review["reviewed_at"])
+    for key in ("next_plan", "choice_plan"):
+        if key in report:
+            compact[key] = _compact_probe_plan(report[key])
+    if report_detail == "next_step":
+        return _next_step_report(compact, "parcimonia.probe-replay-next-step/v1")
+    return compact

@@ -13,7 +13,7 @@ import pytest
 from tiberium_ai.execution_profiles import digest
 from tiberium_ai.probe_planning import (
     advise_two_observation_probes, continue_binary_probe_chain, follow_two_probe_advice,
-    plan_observation_probes, review_binary_probe_result,
+    plan_observation_probes, probe_planning_report, probe_replay_report, review_binary_probe_result,
 )
 
 from test_probe_planning import _coverage_chain_fixture, _preference_chain_fixture, _two_probe_advice_fixture, _two_step_chain
@@ -66,7 +66,7 @@ def test_packaged_transport_discovers_and_reviews_current_stale_and_failed_repor
     failed["observations"].append({**failed["observations"][0], "id": "failure",
                                    "observed_at": time.time() - 1, "outcome": "fail"})
     replies = exchange([{"request": value} for value in (current, stale, failed)], tmp_path)
-    assert replies[0]["result"]["serverInfo"]["version"] == "0.4.12"
+    assert replies[0]["result"]["serverInfo"]["version"] == "0.4.20"
     tools = {tool["name"]: tool for tool in replies[1]["result"]["tools"]}
     assert set(tools) == {"parcimonia_local_plan", "parcimonia_local_hardware",
                           "parcimonia_local_context", "parcimonia_local_observations",
@@ -112,7 +112,8 @@ def test_packaged_tool_preserves_negative_evidence_and_survives_invalid_calls(tm
     assert replies[3]["result"]["structuredContent"]["status"] == "ready"
 
 
-def test_packaged_probe_tools_match_library_and_use_host_time(tmp_path):
+@pytest.mark.parametrize("detail", ["compact", "next_step"])
+def test_packaged_probe_tools_match_library_and_use_host_time(tmp_path, detail):
     observed_request = fixture_request()
     measured, = observed_request["observations"]
     request = {**observed_request, "observations": []}
@@ -126,33 +127,44 @@ def test_packaged_probe_tools_match_library_and_use_host_time(tmp_path):
                                  {"id": "fail", "hypothesis_ids": ["down"]}]}],
     }
     inputs = {"observation_request": request, "planning_model": model, "max_estimated_cost": 0}
-    first = exchange([inputs, {**inputs, "now": 1}], tmp_path, tool="parcimonia_local_probe_plan")
+    first = exchange([inputs, {**inputs, "report_detail": detail}, {**inputs, "now": 1}],
+                     tmp_path, tool="parcimonia_local_probe_plan")
     plan = first[2]["result"]["structuredContent"]
     assert plan["status"] == "proposed" and plan["auto_act_allowed"] is False
     assert plan == plan_observation_probes(**inputs, now=plan["reviewed_at"])
-    assert first[3]["result"]["isError"]
+    compact = first[3]["result"]["structuredContent"]
+    assert compact == probe_planning_report(plan_observation_probes(**inputs, now=compact["reviewed_at"]), detail)
+    assert compact["next_probe"]["id"] == plan["next_probe"]["id"]
+    assert first[4]["result"]["isError"]
     catalog = {row["name"]: row for row in first[1]["result"]["tools"]}
     assert catalog["parcimonia_local_probe_result"]["annotations"]["readOnlyHint"]
     assert "now" not in catalog["parcimonia_local_probe_result"]["inputSchema"]["properties"]
+    assert detail in catalog["parcimonia_local_probe_result"]["inputSchema"]["properties"]["report_detail"]["enum"]
 
-    receipt = {"schema": "parcimonia.binary-probe-receipt/v1", "plan_sha256": plan["report_sha256"],
+    receipt = {"schema": "parcimonia.binary-probe-receipt/v1", "plan_sha256": compact["report_sha256"],
                "probe_id": "read-server", "observation": {**measured, "outcome": "fail", "observed_at": time.time()}}
-    arguments = {**inputs, "receipt": receipt, "expected_plan_sha256": plan["report_sha256"],
-                 "planned_at": plan["reviewed_at"]}
+    arguments = {**inputs, "receipt": receipt, "expected_plan_sha256": compact["report_sha256"],
+                 "planned_at": compact["reviewed_at"]}
     alien = {**receipt, "observation": {**receipt["observation"], "input_sha256": "b" * 64}}
-    replies = exchange([arguments, {**arguments, "receipt": alien},
+    compact_input = {**arguments, "receipt": alien, "report_detail": detail}
+    replies = exchange([arguments, {**arguments, "receipt": alien}, compact_input,
                         {**arguments, "expected_plan_sha256": "0" * 64}], tmp_path, tool="parcimonia_local_probe_result")
     actual, unavailable = (reply["result"]["structuredContent"] for reply in replies[2:4])
     assert actual == review_binary_probe_result(**arguments, now=actual["observation_review"]["reviewed_at"])
     assert actual["remaining_hypothesis_ids"] == ["down"] and actual["observation_review"]["status"] == "blocked"
     assert unavailable["status"] == "undetermined" and unavailable["excluded_hypothesis_ids"] == []
-    assert replies[4]["result"]["isError"]
+    compact_result = replies[4]["result"]["structuredContent"]
+    expected = review_binary_probe_result(**{**arguments, "receipt": alien}, now=compact_result["reviewed_at"])
+    assert compact_result == probe_replay_report(expected, detail)
+    assert compact_result["observation_review"]["rejected"][0]["reasons"] == ["input_sha256_mismatch"]
+    assert replies[5]["result"]["isError"]
 
     trial = {key: arguments[key] for key in ("receipt", "expected_plan_sha256", "planned_at")}
     chain = {**inputs, "trials": [trial]}
     request, model, expired = _two_step_chain()
     stale_chain = {"observation_request": request, "planning_model": model, "trials": [expired]}
-    replies = exchange([chain, stale_chain, {**chain, "now": plan["reviewed_at"]}, {**chain, "trials": []}],
+    replies = exchange([chain, stale_chain, {**chain, "report_detail": detail},
+                        {**chain, "now": plan["reviewed_at"]}, {**chain, "trials": []}],
                        tmp_path, tool="parcimonia_local_probe_continue")
     tool = next(row for row in replies[1]["result"]["tools"] if row["name"] == "parcimonia_local_probe_continue")
     assert tool["annotations"]["readOnlyHint"] and not tool["annotations"]["idempotentHint"]
@@ -164,34 +176,47 @@ def test_packaged_probe_tools_match_library_and_use_host_time(tmp_path):
     blocked, stale = (reply["result"]["structuredContent"] for reply in replies[2:4])
     assert blocked["status"] == "blocked" and blocked["remaining_hypothesis_ids"] == ["down"]
     assert stale["status"] == "undetermined" and stale["remaining_hypothesis_ids"] == list("abcd")
-    assert all(reply["result"]["isError"] for reply in replies[4:])
+    compact_chain = replies[4]["result"]["structuredContent"]
+    expected_chain = continue_binary_probe_chain(**chain, now=compact_chain["reviewed_at"])
+    assert compact_chain == probe_replay_report(expected_chain, detail)
+    assert compact_chain["full_report_sha256"] == expected_chain["report_sha256"]
+    assert all(reply["result"]["isError"] for reply in replies[5:])
 
 
-def test_packaged_two_probe_advice_and_selection_use_host_time(tmp_path):
+@pytest.mark.parametrize("detail", ["compact", "next_step"])
+def test_packaged_two_probe_advice_and_selection_use_host_time(tmp_path, detail):
     request, model, bounds = _two_probe_advice_fixture()
     scope = {"observation_request": request, "planning_model": model}
     arguments = {**scope, **bounds, "objective": "verify_requirements"}
-    messages = exchange([arguments, {**arguments, "now": 1}], tmp_path,
+    messages = exchange([arguments, {**arguments, "report_detail": detail}, {**arguments, "now": 1}], tmp_path,
                         tool="parcimonia_local_probe_advise_two")
     advice = messages[2]["result"]["structuredContent"]
     assert advice == advise_two_observation_probes(**arguments, now=advice["reviewed_at"])
-    assert advice["status"] == "needs_preference" and messages[3]["result"]["isError"]
+    compact_advice = messages[3]["result"]["structuredContent"]
+    assert compact_advice == probe_planning_report(
+        advise_two_observation_probes(**arguments, now=compact_advice["reviewed_at"]), detail,
+    )
+    assert advice["status"] == compact_advice["status"] == "needs_preference" and messages[4]["result"]["isError"]
     tools = {item["name"]: item for item in messages[1]["result"]["tools"]}
     follow = tools["parcimonia_local_probe_follow_two"]
     assert follow["annotations"]["readOnlyHint"] and not follow["annotations"]["idempotentHint"]
     assert "now" not in follow["inputSchema"]["properties"]
-    assert follow["inputSchema"]["properties"]["trials"]["maxItems"] == 2
-    selection = {**bounds, "expected_advice_sha256": advice["report_sha256"], "advised_at": advice["reviewed_at"],
+    assert follow["inputSchema"]["properties"]["trials"]["maxItems"] == 32
+    selection = {**bounds, "expected_advice_sha256": compact_advice["report_sha256"],
+                 "advised_at": compact_advice["reviewed_at"],
                  "first_probe_id": "read-inventory", "after_pass_probe_id": "read-position",
                  "objective": "verify_requirements"}
     bind = {**scope, "selection": selection, "trials": []}
-    messages = exchange([bind, {**bind, "now": 1},
+    messages = exchange([bind, {**bind, "report_detail": detail}, {**bind, "now": 1},
                          {**bind, "selection": {**selection, "expected_advice_sha256": "0" * 64}}],
                         tmp_path, tool="parcimonia_local_probe_follow_two")
     plan = messages[2]["result"]["structuredContent"]
     assert plan == follow_two_probe_advice(**bind, now=plan["reviewed_at"])
     assert plan["next_plan"]["next_probe"]["id"] == "read-inventory" and not plan["auto_act_allowed"]
-    assert all(message["result"]["isError"] for message in messages[3:])
+    compact = messages[3]["result"]["structuredContent"]
+    assert compact == probe_replay_report(follow_two_probe_advice(**bind, now=compact["reviewed_at"]), detail)
+    assert compact["next_plan"]["report_sha256"] == plan["next_plan"]["report_sha256"]
+    assert all(message["result"]["isError"] for message in messages[4:])
 
 
 def test_packaged_coverage_chain_can_start_without_receipts(tmp_path):

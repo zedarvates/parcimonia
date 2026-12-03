@@ -8,6 +8,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import sys
 
 from ..reflex import InjectedReflexBackend
@@ -15,7 +16,7 @@ from .._version import __version__
 from ..local_compute import fields
 from ..probe_planning import (
     advise_two_observation_probes, continue_binary_probe_chain, follow_two_probe_advice,
-    plan_observation_probes, review_binary_probe_result,
+    plan_observation_probes, probe_planning_report, probe_replay_report, review_binary_probe_result,
 )
 from ..registry import _reject_constant, _reject_duplicate_keys
 from .. import defense_review
@@ -32,6 +33,7 @@ from .recipes import (audit_skills, check_rules, classify_feedback, compact_cont
 
 
 MAX_INPUT_BYTES = 16 * 1024 * 1024
+PROBE_RECIPES = ("probe-plan", "probe-result", "probe-continue", "probe-advise-two", "probe-follow-two")
 PROBE_INPUT_FIELDS = ("observation_request", "planning_model")
 PROBE_INPUT_OPTIONS = ("now", "max_estimated_latency_ms", "max_estimated_cost")
 
@@ -65,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
                    "compact", "review", "rules", "requirements", "feedback", "browser", "compare",
                    "attention", "novelty", "source-search", "defense-review", "release-inventory",
                    "review-plan", "review-status", "acceptance-cost",
-                   "probe-plan", "probe-result", "probe-continue", "probe-advise-two", "probe-follow-two"])
+                   *PROBE_RECIPES])
     p.add_argument("--input", type=Path, help="JSON file; otherwise read stdin")
     p.add_argument("--db", type=Path, help="explicit local SQLite path for skill operations")
     p.add_argument("--answers", type=Path, help="normalized recorded Reflex answers (offline)")
@@ -75,11 +77,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-calls", type=int, default=16)
     p.add_argument("--csv", type=Path, help="exclusive-create audit CSV")
     p.add_argument("--enforce-rules", action="store_true", help="rules hook: exit 10 block, 11 review")
+    p.add_argument("--expect-report-sha256", help="require the full probe report to match this SHA-256")
     args = p.parse_args(argv)
     cached = None
     try:
         if args.enforce_rules and args.recipe != "rules":
             raise ValueError("--enforce-rules requires rules recipe")
+        expected = args.expect_report_sha256
+        if expected is not None and (args.recipe not in PROBE_RECIPES or re.fullmatch(r"[a-f0-9]{64}", expected) is None):
+            raise ValueError("expected a SHA-256 fingerprint for a probe recipe")
         data = _read_json(args.input)
         if not isinstance(data, dict):
             raise ValueError("input must be an object")
@@ -90,28 +96,34 @@ def main(argv: list[str] | None = None) -> int:
             result = run(**data)
             print(json.dumps({"result": result, "calls": 0}, ensure_ascii=False, allow_nan=False))
             return 0
-        if args.recipe in ("probe-plan", "probe-result", "probe-continue", "probe-advise-two", "probe-follow-two"):
+        if args.recipe in PROBE_RECIPES:
             if args.answers or args.allow_network:
                 raise ValueError("probe recipes are offline")
             if args.recipe == "probe-plan":
-                fields(data, PROBE_INPUT_FIELDS, PROBE_INPUT_OPTIONS)
-                result = plan_observation_probes(**data)
+                fields(data, PROBE_INPUT_FIELDS, (*PROBE_INPUT_OPTIONS, "report_detail"))
+                run, projection = plan_observation_probes, probe_planning_report
             elif args.recipe == "probe-result":
                 fields(data, (*PROBE_INPUT_FIELDS, "receipt", "expected_plan_sha256", "planned_at"),
-                       PROBE_INPUT_OPTIONS)
-                result = review_binary_probe_result(**data)
+                       (*PROBE_INPUT_OPTIONS, "report_detail"))
+                run, projection = review_binary_probe_result, probe_replay_report
             elif args.recipe == "probe-continue":
                 fields(data, (*PROBE_INPUT_FIELDS, "trials"),
                        (*PROBE_INPUT_OPTIONS, "objective", "max_total_estimated_cost", "max_total_estimated_latency_ms",
-                        "preferred_probe_id"))
-                result = continue_binary_probe_chain(**data)
+                        "preferred_probe_id", "budget_revision", "report_detail"))
+                run, projection = continue_binary_probe_chain, probe_replay_report
             elif args.recipe == "probe-advise-two":
                 fields(data, (*PROBE_INPUT_FIELDS, "max_total_estimated_cost", "max_total_estimated_latency_ms"),
-                       ("now", "objective"))
-                result = advise_two_observation_probes(**data)
+                       ("now", "objective", "report_detail"))
+                run, projection = advise_two_observation_probes, probe_planning_report
             else:
-                fields(data, (*PROBE_INPUT_FIELDS, "selection", "trials"), ("now",))
-                result = follow_two_probe_advice(**data)
+                fields(data, (*PROBE_INPUT_FIELDS, "selection", "trials"), ("now", "report_detail"))
+                run, projection = follow_two_probe_advice, probe_replay_report
+            detail = data.pop("report_detail", "full")
+            full = run(**data)
+            if expected is not None and full["report_sha256"] != expected:
+                print(json.dumps({"error": "report_sha256_mismatch", "calls": 0}))
+                return 2
+            result = projection(full, detail)
             print(json.dumps({"result": result, "calls": 0}, ensure_ascii=True, allow_nan=False))
             return 0
         if args.answers and args.allow_network:

@@ -1,4 +1,4 @@
-# Parcimonia Local 0.4.12 — candidat
+# Parcimonia Local 0.4.20 — candidat
 
 Proposer des routes de calcul et des fichiers utiles à partir de mesures et de sources vérifiées par empreinte.
 
@@ -31,12 +31,20 @@ l'empreinte attendue du plan et la date du plan. Si une preuve expire, le
 rejeu s'arrête à cet essai. Les hypothèses écartées par cet essai et par les
 suivants redeviennent possibles. Une éventuelle sonde suivante figure dans
 `next_plan`.
+Un essai retransmis à l'identique figure dans `duplicate_trials`.
+Il compte une seule fois pour les preuves et les estimations de coût.
 Avec `objective: "verify_requirements"`, commencer avec `trials: []`. Ce
 mode poursuit les preuves manquantes après avoir isolé une seule hypothèse.
 Conserver cet objectif et les mêmes plafonds par sonde à chaque rejeu.
 Les champs `max_total_estimated_cost` et `max_total_estimated_latency_ms`
 ajoutent des plafonds pour l'ensemble du rejeu. Avec ces plafonds, partir
 d'une liste vide et conserver le budget d'origine à chaque appel.
+Pour relever un plafond après des reçus déjà réexaminés, fournir une
+`budget_revision` liée à `chain_budget.reviewed_receipts_sha256`.
+Recopier ensuite la révision dans l'essai qu'elle a permis de planifier.
+`chain_budget.revision_options` fournit les relèvements minimaux calculables
+quand le budget cumulé est le seul obstacle. Ces options demandent un choix
+explicite.
 Si plusieurs sondes restent à départager, `choice_plan` décrit le front.
 Indiquer le choix par `preferred_probe_id`, puis conserver ce champ avec
 le reçu de la sonde choisie lors des rejeux.
@@ -47,6 +55,14 @@ cumulés de coût et de délai. Une fois le choix explicite, appeler
 la même sélection et les reçus ordonnés. Commencer avec `trials: []` pour
 obtenir le premier plan. Les deux outils utilisent l'horloge de l'hôte.
 Les champs sont décrits dans `docs/OBSERVATION_PROBE_PLANNING.md`.
+Les cinq outils de planification et de relecture acceptent `report_detail: "compact"`.
+Cette projection garde notamment l'empreinte du conseil ou du plan, les options
+en cas d'égalité, les refus et le budget. Le format complet reste
+disponible avec `report_detail: "full"`.
+Utiliser `report_detail: "next_step"` pour les boucles qui enchaînent
+les appels. Ce format conserve le verdict, les choix et refus, les
+empreintes de continuation ainsi que la date et l'empreinte du
+rapport complet. Garder les arguments d'origine pour la relecture.
 
 Utiliser `objective: "verify_requirements"` pour privilégier la couverture
 des exigences si les sondes réussissent. Garder ce champ dans `selection`

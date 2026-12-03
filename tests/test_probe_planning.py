@@ -7,11 +7,12 @@ import sys
 
 import pytest
 
+from tiberium_ai import probe_planning
 from tiberium_ai.agent_recipes.__main__ import main as recipe_main
 from tiberium_ai.execution_profiles import digest
 from tiberium_ai.probe_planning import (
     advise_two_observation_probes, continue_binary_probe_chain, follow_two_probe_advice,
-    plan_observation_probes, review_binary_probe_result,
+    plan_observation_probes, probe_planning_report, probe_replay_report, review_binary_probe_result,
 )
 
 from test_observation_review import observation, probe, request, requirement
@@ -179,6 +180,18 @@ def test_probe_recipes_are_offline_and_replay_the_pinned_plan(tmp_path, capsys, 
     output = json.loads(capsys.readouterr().out)
     assert output["calls"] == 0 and output["result"]["status"] == "narrowed"
     assert output["result"]["observation_review"]["status"] == "blocked"
+    path.write_text(json.dumps({**result_data, "report_detail": "compact"}), encoding="utf-8")
+    assert recipe_main(["probe-result", "--input", str(path)]) == 0
+    compact = json.loads(capsys.readouterr().out)["result"]
+    assert compact == probe_replay_report(output["result"], "compact")
+    assert compact["plan_sha256"] == planning["report_sha256"]
+    assert compact["outcome"] == "fail" and "next_plan" not in compact
+    expected = ["--expect-report-sha256", compact["full_report_sha256"]]
+    assert recipe_main(["probe-result", "--input", str(path), *expected]) == 0
+    assert json.loads(capsys.readouterr().out) == {"result": compact, "calls": 0}
+    path.write_text(json.dumps({**result_data, "now": NOW + 3}), encoding="utf-8")
+    assert recipe_main(["probe-result", "--input", str(path), *expected]) == 2
+    assert json.loads(capsys.readouterr().out) == {"error": "report_sha256_mismatch", "calls": 0}
     assert recipe_main(["probe-result", "--allow-network", "--input", str(path)]) == 2
     assert json.loads(capsys.readouterr().out)["error"] == "ValueError"
     path.write_text(json.dumps({**result_data, "expected_plan_sha256": "0" * 64}), encoding="utf-8")
@@ -295,6 +308,13 @@ def test_two_probe_advice_keeps_a_failed_branch_and_honors_cumulative_caps(tmp_p
                     encoding="utf-8")
     assert recipe_main(["probe-advise-two", "--input", str(path)]) == 0
     assert json.loads(capsys.readouterr().out) == {"result": report, "calls": 0}
+    compact_input = {**json.loads(path.read_text(encoding="utf-8")), "report_detail": "compact"}
+    path.write_text(json.dumps(compact_input), encoding="utf-8")
+    assert recipe_main(["probe-advise-two", "--input", str(path)]) == 0
+    compact = json.loads(capsys.readouterr().out)["result"]
+    assert compact == probe_planning_report(report, "compact")
+    assert compact["first_probe_options"] == report["first_probe_options"]
+    assert compact["report_sha256"] == report["report_sha256"]
     assert recipe_main(["probe-advise-two", "--allow-network", "--input", str(path)]) == 2
     assert json.loads(capsys.readouterr().out)["error"] == "ValueError"
 
@@ -302,7 +322,8 @@ def test_two_probe_advice_keeps_a_failed_branch_and_honors_cumulative_caps(tmp_p
 def test_follow_two_probe_advice_binds_both_choices_and_rechecks_prior_evidence(tmp_path, capsys):
     value, declaration, bounds = _two_probe_advice_fixture()
     advice = advise_two_observation_probes(value, declaration, now=NOW, **bounds)
-    selection = {**bounds, "expected_advice_sha256": advice["report_sha256"], "advised_at": NOW,
+    compact = probe_planning_report(advice, "compact")
+    selection = {**bounds, "expected_advice_sha256": compact["report_sha256"], "advised_at": compact["reviewed_at"],
                  "first_probe_id": "read-inventory", "after_pass_probe_id": "read-position"}
     initial = follow_two_probe_advice(value, declaration, selection, [], now=NOW)
     plan = initial["next_plan"]
@@ -321,6 +342,14 @@ def test_follow_two_probe_advice_binds_both_choices_and_rechecks_prior_evidence(
     assert complete["status"] == "horizon_reached" and complete["remaining_hypothesis_ids"] == ["a", "b"]
     assert complete["applied_trials"] == 2 and complete["observation_review"]["status"] == "needs_observation"
     assert complete["next_plan"] is None and not complete["auto_act_allowed"]
+    repeated = follow_two_probe_advice(value, declaration, selection, [first, first, second, first], now=NOW + 4)
+    assert repeated["status"] == complete["status"]
+    assert repeated["observation_review"] == complete["observation_review"]
+    assert repeated["reviewed_trial_sha256s"] == complete["reviewed_trial_sha256s"]
+    assert repeated["submitted_trials"] == 4 and repeated["applied_trials"] == repeated["duplicate_trials"] == 2
+    with pytest.raises(ValueError, match="horizon"):
+        follow_two_probe_advice(value, declaration, selection,
+                                [first, {**first, "expected_plan_sha256": "0" * 64}, second], now=NOW + 4)
     expired = follow_two_probe_advice(value, declaration, selection, [first, second], now=NOW + 62)
     assert expired["status"] == "undetermined" and expired["applied_trials"] == 0
     assert expired["remaining_hypothesis_ids"] == list("abcdef") and len(expired["reviewed_trial_sha256s"]) == 1
@@ -491,6 +520,80 @@ def test_coverage_chain_binds_cumulative_cost_and_delays():
     assert not expired["chain_budget"]["all_submitted_receipts_reviewed"]
 
 
+def test_chain_budget_can_be_raised_without_reissuing_prior_plans(tmp_path, capsys):
+    value, declaration = _coverage_chain_fixture()
+    scope = {"observation_request": value, "planning_model": declaration, "objective": "verify_requirements",
+             "max_total_estimated_cost": 5, "max_total_estimated_latency_ms": 6}
+    trials = []
+    for index, name in enumerate(("connected", "position")):
+        plan = continue_binary_probe_chain(**scope, trials=trials, now=NOW + 2 * index)["next_plan"]
+        trials.append(_trial(plan, observation(name, requirement_id=name, observed_at=NOW + 2 * index + 1)))
+    limited = continue_binary_probe_chain(**scope, trials=trials, now=NOW + 4)
+    assert limited["status"] == "abstained"
+    option, = limited["chain_budget"]["revision_options"]
+    assert option["probe_id"] == "inventory"
+    revision = option["budget_revision"]
+    assert revision == {"expected_reviewed_receipts_sha256": limited["chain_budget"]["reviewed_receipts_sha256"],
+                        "max_total_estimated_cost": 6}
+    raised = continue_binary_probe_chain(**scope, trials=trials, budget_revision=revision, now=NOW + 4)
+    assert raised["applied_trials"] == 2 and raised["next_plan"]["next_probe"]["id"] == "inventory"
+    assert raised["chain_budget"]["limits"] == {"cost": 6, "latency": 6}
+    assert raised["chain_budget"]["reviewed_estimates"] == {"cost": 3, "latency": 3}
+    assert raised["chain_budget"]["revisions_sha256"] == digest([digest(revision)])
+    assert limited["chain_budget"]["limits"]["cost"] == 5
+
+    third = _trial(raised["next_plan"], observation("inventory", requirement_id="inventory", observed_at=NOW + 5))
+    with pytest.raises(ValueError, match="exact plan"):
+        continue_binary_probe_chain(**scope, trials=[*trials, third], now=NOW + 6)
+    with pytest.raises(ValueError, match="reviewed receipt prefix"):
+        continue_binary_probe_chain(**scope, trials=trials, now=NOW + 4,
+                                    budget_revision={**revision, "expected_reviewed_receipts_sha256": "0" * 64})
+    with pytest.raises(ValueError, match="raise an existing limit"):
+        continue_binary_probe_chain(**scope, trials=trials, now=NOW + 4,
+                                    budget_revision={**revision, "max_total_estimated_cost": 4})
+    trials.append({**third, "budget_revision": revision})
+    ready = continue_binary_probe_chain(**scope, trials=trials, now=NOW + 6)
+    assert ready["status"] == "ready" and ready["applied_trials"] == 3
+    assert ready["chain_budget"]["remaining_estimates"] == {"cost": 0, "latency": 0}
+    repeated = continue_binary_probe_chain(**scope, trials=[trials[0], *trials, trials[-1]], now=NOW + 6)
+    assert repeated["status"] == ready["status"] and repeated["steps"] == ready["steps"]
+    assert repeated["submitted_trials"] == 5 and repeated["duplicate_trials"] == 2
+    assert repeated["applied_trials"] == 3 and repeated["chain_budget"] == ready["chain_budget"]
+    assert repeated["trials_sha256"] != ready["trials_sha256"]
+    changed_plan = {**trials[0], "expected_plan_sha256": "0" * 64, "planned_at": NOW + 2}
+    with pytest.raises(ValueError, match="exact plan"):
+        continue_binary_probe_chain(**scope, trials=[trials[0], changed_plan], now=NOW + 2)
+    expired = continue_binary_probe_chain(**scope, trials=trials, now=NOW + 62)
+    assert expired["status"] == "undetermined" and expired["applied_trials"] == 0
+    assert expired["chain_budget"]["limits"]["cost"] == 5 and "revisions_sha256" not in expired["chain_budget"]
+    repeated_expired = continue_binary_probe_chain(**scope, trials=[trials[0], trials[0], *trials], now=NOW + 62)
+    assert repeated_expired["status"] == "undetermined" and repeated_expired["applied_trials"] == 0
+    assert repeated_expired["duplicate_trials"] == 2 and repeated_expired["chain_budget"] == expired["chain_budget"]
+
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps({**scope, "trials": trials, "now": NOW + 6}), encoding="utf-8")
+    assert recipe_main(["probe-continue", "--input", str(path)]) == 0
+    assert json.loads(capsys.readouterr().out) == {"result": ready, "calls": 0}
+
+
+def test_budget_revision_options_round_up_and_leave_unknown_costs_unresolved():
+    value, declaration = _coverage_chain_fixture()
+    for row, cost in zip(declaration["probes"], (0.1, 0.2, None), strict=True):
+        row["estimated_cost"] = cost
+    scope = {"observation_request": value, "planning_model": declaration, "objective": "verify_requirements",
+             "max_total_estimated_cost": 0.3}
+    initial = continue_binary_probe_chain(**scope, trials=[], now=NOW)
+    assert "revision_options" not in initial["chain_budget"]
+    trial = _trial(initial["next_plan"], observation("connection", observed_at=NOW + 1))
+    limited = continue_binary_probe_chain(**scope, trials=[trial], now=NOW + 2)
+    assert limited["chain_budget"]["rejected_candidates"]["inventory"] == ["cost_estimate_unknown_under_total_cap"]
+    option, = limited["chain_budget"]["revision_options"]
+    assert option["probe_id"] == "position"
+    assert option["budget_revision"]["max_total_estimated_cost"] == 0.30000000000000004
+    resumed = continue_binary_probe_chain(**scope, trials=[trial], now=NOW + 2, budget_revision=option["budget_revision"])
+    assert resumed["next_plan"]["next_probe"]["id"] == "position"
+
+
 def _preference_chain_fixture():
     value, declaration = _coverage_chain_fixture()
     value["probes"][0]["estimated_latency_ms"] = 3
@@ -514,7 +617,13 @@ def test_chain_preference_binds_the_choice_and_never_admits_a_dominated_probe(tm
         continue_binary_probe_chain(**{**scope, "max_total_estimated_cost": 1},
                                     trials=[], preferred_probe_id="position", now=NOW)
     chosen = continue_binary_probe_chain(**scope, trials=[], preferred_probe_id="position", now=NOW)
-    plan = chosen["next_plan"]
+    compact = probe_replay_report(chosen, "compact")
+    assert compact["full_report_sha256"] == chosen["report_sha256"]
+    assert compact["observation_review"]["requirement_states"] == {
+        "connected": "missing", "position": "missing", "inventory": "missing",
+    }
+    assert len(json.dumps(compact)) < len(json.dumps(chosen))
+    plan = compact["next_plan"]
     assert plan["preferred_probe_id"] == plan["next_probe"]["id"] == "position"
     initial_trial = _trial(plan, observation("position", requirement_id="position", observed_at=NOW + 1))
     for changed in (initial_trial, {**initial_trial, "preferred_probe_id": "connected"}):
@@ -532,6 +641,14 @@ def test_chain_preference_binds_the_choice_and_never_admits_a_dominated_probe(tm
     path.write_text(json.dumps({**scope, "trials": [first], "now": NOW + 2}), encoding="utf-8")
     assert recipe_main(["probe-continue", "--input", str(path)]) == 0
     assert json.loads(capsys.readouterr().out) == {"result": pending, "calls": 0}
+    path.write_text(json.dumps({**scope, "trials": [first], "now": NOW + 2, "report_detail": "compact"}),
+                    encoding="utf-8")
+    assert recipe_main(["probe-continue", "--input", str(path)]) == 0
+    assert json.loads(capsys.readouterr().out) == {"result": probe_replay_report(pending, "compact"), "calls": 0}
+
+    compact_frontier = probe_replay_report(frontier, "compact")["choice_plan"]
+    assert compact_frontier["report_sha256"] == frontier["choice_plan"]["report_sha256"]
+    assert {row["id"] for row in compact_frontier["candidates"]} == {"connected", "position"}
 
 
 def test_balanced_partition_beats_same_cost_unbalanced_partition():
@@ -761,6 +878,29 @@ def test_closed_bounded_model_rejects_unsupported_fields_and_sizes(corruption):
     else: declaration["unexpected"] = "x" * (1024 ** 2)
     with pytest.raises(ValueError):
         plan(value, declaration)
+
+
+def test_probe_size_bound_skips_encoding_only_when_the_encoded_size_is_guaranteed(monkeypatch):
+    encode = probe_planning.canonical_json
+    encoded = []
+
+    def record(value):
+        encoded.append(value)
+        return encode(value)
+
+    monkeypatch.setattr(probe_planning, "MAX_INPUT_BYTES", 100)
+    monkeypatch.setattr(probe_planning, "canonical_json", record)
+    probe_planning._bounded({"a": [True, None, 1, 1e-300]})
+    assert encoded == []
+
+    edge = "a" * 98
+    probe_planning._bounded(edge)
+    oversized = "\x00" * 17
+    with pytest.raises(ValueError, match="exceeds"):
+        probe_planning._bounded(oversized)
+    with pytest.raises(ValueError, match="finite JSON"):
+        probe_planning._bounded({1: "not a string"})
+    assert encoded == [edge, oversized, {1: "not a string"}]
 
 
 def test_shared_nested_input_is_refused_within_a_bounded_process():
