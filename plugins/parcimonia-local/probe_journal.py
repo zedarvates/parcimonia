@@ -38,7 +38,9 @@ class ProbeJournalServer(Server):
             def dispatch(args):
                 nonlocal db
                 try:
-                    db = stack.enter_context(closing(self.connect()))
+                    # Reads and temporary planning choices never publish a checkpoint.
+                    write = bool({"scope", "append_trial", "close"} & args.keys())
+                    db = stack.enter_context(closing(self.connect(write=write)))
                     return self.call(db, args)
                 except sqlite3.Error as exc:
                     raise OSError("probe journal unavailable") from exc
@@ -56,21 +58,29 @@ class ProbeJournalServer(Server):
             finally:
                 del self.dispatch[TOOL]
 
-    def connect(self):
-        try:
-            descriptor = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError:
-            pass
+    def connect(self, *, write):
+        if write:
+            try:
+                descriptor = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                pass
+            else:
+                os.close(descriptor)
+            db = sqlite3.connect(self.path, isolation_level=None, timeout=5)
         else:
-            os.close(descriptor)
-        db = sqlite3.connect(self.path, isolation_level=None, timeout=5)
+            if not self.path.exists():
+                raise ToolInputError("journal_session_missing")
+            db = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, isolation_level=None, timeout=5)
         try:
-            db.execute("PRAGMA synchronous=FULL")
-            db.execute("PRAGMA secure_delete=ON")
-            db.execute("BEGIN IMMEDIATE")
+            if write:
+                db.execute("PRAGMA synchronous=FULL")
+                db.execute("PRAGMA secure_delete=ON")
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             application = db.execute("PRAGMA application_id").fetchone()[0]
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if (application, version) == (0, 0) and not db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
+                if not write:
+                    raise ToolInputError("journal_session_missing")
                 db.execute(f"PRAGMA application_id={APPLICATION_ID}")
                 db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 db.execute("""CREATE TABLE sessions (

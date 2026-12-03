@@ -65,7 +65,7 @@ def exchange(calls, cwd, *, tool="parcimonia_local_observations", launcher=None,
 
 
 def test_opt_in_probe_journal_restarts_serializes_and_closes(tmp_path):
-    journal = tmp_path / "profile.sqlite"
+    journal = tmp_path / "profile # journal.sqlite"
     tool = "parcimonia_local_probe_journal"
     spec = importlib.util.spec_from_file_location("qualify_release", ROOT / "scripts/qualify_release.py")
     release = importlib.util.module_from_spec(spec)
@@ -115,6 +115,16 @@ runpy.run_path(server, run_name="__main__")
     session = {"session_id": "862dc31a-8303-4445-a124-08e82afafe2a"}
     opened = call({**session, "scope": scope})["structuredContent"]
     assert call({**session, "scope": scope})["structuredContent"] == opened
+
+    # A writer holding a reservation may change its private transaction.
+    # A concurrent reader still sees the last committed checkpoint.
+    with closing(sqlite3.connect(journal, isolation_level=None)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        writer.execute("UPDATE sessions SET reference=?", ("not-committed",))
+        seen = call({**session, "reference_sha256": opened["reference_sha256"]})
+        assert seen["structuredContent"] == opened
+        writer.rollback()
+    assert saved_trials() == []
     foreign = tmp_path / "foreign.sqlite"
     with closing(sqlite3.connect(foreign)) as db:
         db.execute("CREATE TABLE unrelated (id INTEGER)")
@@ -161,6 +171,7 @@ runpy.run_path(server, run_name="__main__")
     legacy = call({**session, "reference_sha256": response_ref}, 1002, database=other_profile, protocol="2024-11-05")
     assert legacy["isError"] and "structuredContent" not in legacy
     assert "[journal_session_missing]" in legacy["content"][0]["text"]
+    assert not other_profile.exists()
     assert saved_trials() == [accepted["append_trial"]]
     expired = call(accepted, 1062)["structuredContent"]
     assert expired["reference_sha256"] == response["reference_sha256"]

@@ -171,3 +171,8 @@ session absente ou un journal incompatible demandent de restaurer le
 transcript. Si un reçu ou le transcript ne s’applique plus, vérifier les
 observations avant de renouveler la tentative. L’erreur ne change pas les
 reçus déjà enregistrés.
+
+Une consultation ouvre le journal en lecture seule et ne crée pas de fichier
+si le journal manque. Elle lit le dernier point de reprise validé. Les
+opérations d’écriture gardent leur transaction SQLite exclusive entre
+écrivains.
