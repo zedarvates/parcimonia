@@ -198,6 +198,9 @@ def qualify(output, interpreters, wheelhouse):
             expected_tools = {"parcimonia_local_plan", "parcimonia_local_hardware",
                               "parcimonia_local_context", "parcimonia_local_observations",
                               "parcimonia_local_screenshot_progress", "parcimonia_local_reconnect",
+                              "parcimonia_local_probe_plan", "parcimonia_local_probe_result",
+                              "parcimonia_local_probe_continue", "parcimonia_local_probe_advise_two",
+                              "parcimonia_local_probe_follow_two",
                               "parcimonia_local_sequential_plans"}
             if ([r.get("id") for r in responses] != [1, 2, 3]
                     or {tool["name"] for tool in responses[1]["result"]["tools"]} != expected_tools
