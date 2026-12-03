@@ -16,6 +16,8 @@ _JOURNAL_DIAGNOSTICS = {
         "use_current_reference", "Use the latest reference or restore the transcript under a new session UUID."),
     "journal_incompatible": ("unavailable", "The file or session is incompatible with this probe journal.",
         "restore_in_new_journal", "Use a new journal file and restore your verified transcript."),
+    "journal_transcript_hash_mismatch": ("invalid_input", "The transcript does not match the expected SHA-256.",
+        "recover_original_transcript", "Use the transcript that matches the original export fingerprint."),
     "journal_transcript_not_replayed": ("invalid_input", "The complete transcript could not be applied.",
         "review_transcript", "Review stale, duplicate or unverified receipts before restoring."),
     "journal_receipt_not_replayed": ("invalid_input", "The receipt could not be applied.",

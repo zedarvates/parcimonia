@@ -106,7 +106,7 @@ class ProbeJournalServer(Server):
         row = db.execute("SELECT checkpoint, reference FROM sessions WHERE id=?", (session_id,)).fetchone()
 
         if "scope" in args:
-            object_args(args, ("session_id", "scope"), ("trials",))
+            object_args(args, ("session_id", "scope"), ("trials", "expected_transcript_sha256"))
             if not isinstance(args["scope"], dict) or {"trials", "report_detail", "budget_revision",
                                                        "preferred_probe_id"} & args["scope"].keys():
                 raise ValueError("invalid scope")
@@ -114,6 +114,9 @@ class ProbeJournalServer(Server):
             if not isinstance(trials, list):
                 raise ValueError("expected an array of trials")
             opening = {"scope": args["scope"], "trials": trials}
+            opening_sha256 = canonical_digest(opening)
+            if args.get("expected_transcript_sha256", opening_sha256) != opening_sha256:
+                raise ToolInputError("journal_transcript_hash_mismatch")
             if row is None:
                 state = {**opening, "accepted_appends": [], "opening_id": uuid4().hex}
                 reference = self.reference(session_id, state)
@@ -123,7 +126,7 @@ class ProbeJournalServer(Server):
                 saved = {"scope": state["scope"], "trials": state["trials"]}
                 if self.reference(session_id, state) != reference:
                     raise ToolInputError("journal_incompatible")
-                if canonical_digest(saved) != canonical_digest(opening):
+                if canonical_digest(saved) != opening_sha256:
                     raise ToolInputError("journal_session_conflict")
             report = self.review(state, {})
             if row is None:

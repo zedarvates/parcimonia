@@ -182,3 +182,6 @@ Pour sauvegarder la boucle, envoyer son UUID, sa référence courante et
 `transcript_sha256`. Dans un nouveau journal, envoyer les champs `scope` et
 `trials` du transcript avec l’UUID choisi. L’export reflète l’historique
 accepté, même si les preuves ont expiré depuis. La restauration les revérifie.
+Pour restaurer le contenu exact d’un export, transmettre son empreinte dans
+`expected_transcript_sha256` avec `scope` et `trials`. Toute différence est
+refusée avant le rejeu.

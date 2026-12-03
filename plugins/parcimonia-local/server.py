@@ -355,9 +355,9 @@ if __name__ == "__main__":
                                 "append_trial": {"type": "object"}, "budget_revision": PROBE_BUDGET_REVISION,
                                 "trials": {"type": "array", "maxItems": 32, "items": {"type": "object"}},
                                 "preferred_probe_id": TEXT, "close": {"type": "boolean"},
-                                "export": {"type": "boolean"}},
+                                "export": {"type": "boolean"}, "expected_transcript_sha256": SHA},
                                ("scope", "reference_sha256", "append_trial", "budget_revision",
-                                "trials", "preferred_probe_id", "close", "export")),
+                                "trials", "preferred_probe_id", "close", "export", "expected_transcript_sha256")),
             "annotations": {**ANNOTATIONS, "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False},
         }
         server = ProbeJournalServer(journal, [*TOOLS, tool], dispatch, probe_continue,

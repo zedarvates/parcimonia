@@ -212,6 +212,14 @@ runpy.run_path(server, run_name="__main__")
     rejected_with(call({**complete_export, "budget_revision": revision}, 1004), "invalid_arguments", "check_tool_input_schema")
     assert saved_trials() == history + [last]
     restore_args = {**session, **snapshot["transcript"]}
+    changed = deepcopy(restore_args)
+    changed["trials"][-1]["receipt"]["observation"]["id"] = "different-but-valid"
+    assert continue_binary_probe_chain(**scope, trials=changed["trials"], now=1004)["applied_trials"] == 2
+    pin = {"expected_transcript_sha256": snapshot["transcript_sha256"]}
+    rejected_with(call({**changed, **pin}, 1004, database=restored_journal),
+                  "journal_transcript_hash_mismatch", "recover_original_transcript")
+    with closing(sqlite3.connect(restored_journal)) as db:
+        assert db.execute("SELECT COUNT(*) FROM sqlite_schema WHERE name='sessions'").fetchone() == (0,)
     rejected_with(call(restore_args, 1062, database=restored_journal),
                   "journal_transcript_not_replayed", "review_transcript")
     duplicate = {**restore_args, "trials": [history[0], *history]}
@@ -220,7 +228,7 @@ runpy.run_path(server, run_name="__main__")
     wrong_plan = deepcopy(restore_args)
     wrong_plan["trials"][-1]["expected_plan_sha256"] = "0" * 64
     rejected_with(call(wrong_plan, 1004, database=restored_journal), "invalid_arguments", "check_tool_input_schema")
-    restored = call(restore_args, 1004, database=restored_journal)["structuredContent"]
+    restored = call({**restore_args, **pin}, 1004, database=restored_journal)["structuredContent"]
     assert restored["reference_sha256"] != limited["reference_sha256"]
     assert restored["report"] == limited["report"]
     assert call(restore_args, 1004, database=restored_journal)["structuredContent"] == restored
