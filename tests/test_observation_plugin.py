@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -70,7 +71,15 @@ def test_opt_in_probe_journal_restarts_serializes_and_closes(tmp_path):
     spec = importlib.util.spec_from_file_location("qualify_release", ROOT / "scripts/qualify_release.py")
     release = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(release)
-    _, archive = release.package_plugin(PLUGIN, tmp_path)
+    # Other tests import vendored modules from the checkout. Interpreter
+    # caches are outside the archive, while its declared files remain audited.
+    def ignore_bytecode(directory, names):
+        if Path(directory).name == "__pycache__":
+            return [name for name in names if name.endswith(".pyc")]
+        return []
+
+    staged = shutil.copytree(PLUGIN, tmp_path / "plugin-source", ignore=ignore_bytecode)
+    _, archive = release.package_plugin(staged, tmp_path)
     with ZipFile(archive) as distribution:
         distribution.extractall(tmp_path / "package")
     packaged = tmp_path / "package" / "parcimonia-local" / "server.py"
