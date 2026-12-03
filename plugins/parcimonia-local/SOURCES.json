@@ -7,10 +7,11 @@
   "_vendor/mcp_runtime.py": {
     "source": "skills/local_compute/mcp_runtime.py",
     "project": "botte-secrete",
-    "sha256": "f2913542bdc84bfd56a92a1361016b17962648170116ac50bd6cc707fc35b6b9",
+    "sha256": "aa25b6b406d0567f59a69db513f909ed6fcace045482954ff03468ba854227ea",
     "upstream_sha256": "5f494c4fda8b2858880a6d740b367b9b701f7a79e8cc0ab91a47c5af9af23577",
     "local_modifications": [
-      "Allowlisted input diagnostics; separate invalid input, inaccessible resources and tool execution failures without reflecting exception messages."
+      "Allowlisted input diagnostics; separate invalid input, inaccessible resources and tool execution failures without reflecting exception messages.",
+      "Allowlisted, transport-bounded recovery diagnostics for the opt-in probe journal."
     ]
   },
   "_vendor/context_selection.py": {

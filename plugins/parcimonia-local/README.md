@@ -164,3 +164,10 @@ preuves expirées, les entrées en double et les plans incompatibles sont
 refusés. Conserver la nouvelle référence pour continuer la boucle. Les
 anciennes requêtes d’ajout restent liées à leur journal d’origine.
 Le journal accepte jusqu’à 16 boucles, avec 512 Kio sérialisés par boucle.
+
+Les erreurs du journal indiquent une action dans `structuredContent.action`.
+Une référence obsolète demande de reprendre la référence courante. Une
+session absente ou un journal incompatible demandent de restaurer le
+transcript. Si un reçu ou le transcript ne s’applique plus, vérifier les
+observations avant de renouveler la tentative. L’erreur ne change pas les
+reçus déjà enregistrés.

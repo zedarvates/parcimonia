@@ -43,10 +43,10 @@ def fixture_request():
                         "estimated_latency_ms": None}]}
 
 
-def exchange(calls, cwd, *, tool="parcimonia_local_observations", launcher=None):
+def exchange(calls, cwd, *, tool="parcimonia_local_observations", launcher=None, protocol="2025-11-25"):
     messages = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": "2025-11-25", "capabilities": {},
+            "protocolVersion": protocol, "capabilities": {},
             "clientInfo": {"name": "authored-test", "version": "1"}}},
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
@@ -91,12 +91,19 @@ sys.argv = [server, "--probe-journal", journal]
 runpy.run_path(server, run_name="__main__")
 """
 
-    def call(args, now=1000, limit="", database=journal):
+    def call(args, now=1000, limit="", database=journal, protocol="2025-11-25"):
         launcher = ("-c", bootstrap, str(packaged), str(database), str(now), limit)
-        replies = exchange([args], tmp_path, tool=tool, launcher=launcher)
+        replies = exchange([args], tmp_path, tool=tool, launcher=launcher, protocol=protocol)
         if not limit:
             assert tool in {row["name"] for row in replies[1]["result"]["tools"]}
         return replies[-1]["result"]
+
+    def rejected_with(result, code, action):
+        assert result["isError"]
+        error = result["structuredContent"]
+        assert error["code"] == code and error["action"] == action
+        assert error["auto_act_allowed"] is False
+        assert f"[{code}]" in result["content"][0]["text"]
 
     def saved_trials():
         with closing(sqlite3.connect(journal)) as db:
@@ -112,7 +119,8 @@ runpy.run_path(server, run_name="__main__")
     with closing(sqlite3.connect(foreign)) as db:
         db.execute("CREATE TABLE unrelated (id INTEGER)")
     foreign_bytes = foreign.read_bytes()
-    assert call({**session, "scope": scope}, database=foreign)["isError"]
+    rejected_with(call({**session, "scope": scope}, database=foreign),
+                  "journal_incompatible", "restore_in_new_journal")
     assert foreign.read_bytes() == foreign_bytes
 
     previous = tmp_path / "previous-format.sqlite"
@@ -123,7 +131,8 @@ runpy.run_path(server, run_name="__main__")
         db.execute("INSERT INTO sessions VALUES ('prior', '{}', 'prior-reference', NULL)")
         db.commit()
     previous_bytes = previous.read_bytes()
-    assert call({**session, "scope": scope}, database=previous)["isError"]
+    rejected_with(call({**session, "scope": scope}, database=previous),
+                  "journal_incompatible", "restore_in_new_journal")
     assert previous.read_bytes() == previous_bytes
     plan = opened["report"]["next_plan"]
     measured = observation("first", observed_at=1001)
@@ -147,13 +156,18 @@ runpy.run_path(server, run_name="__main__")
     assert saved_trials() == [accepted["append_trial"]]
     other_profile = tmp_path / "other-profile.sqlite"
     response_ref = response["reference_sha256"]
-    assert call({**session, "reference_sha256": response_ref}, 1002, database=other_profile)["isError"]
+    rejected_with(call({**session, "reference_sha256": response_ref}, 1002, database=other_profile),
+                  "journal_session_missing", "restore_verified_transcript")
+    legacy = call({**session, "reference_sha256": response_ref}, 1002, database=other_profile, protocol="2024-11-05")
+    assert legacy["isError"] and "structuredContent" not in legacy
+    assert "[journal_session_missing]" in legacy["content"][0]["text"]
     assert saved_trials() == [accepted["append_trial"]]
     expired = call(accepted, 1062)["structuredContent"]
     assert expired["reference_sha256"] == response["reference_sha256"]
     assert expired["report"]["status"] == "undetermined"
     assert saved_trials() == [accepted["append_trial"]]
-    assert call({**session, "reference_sha256": opened["reference_sha256"], "close": True})["isError"]
+    rejected_with(call({**session, "reference_sha256": opened["reference_sha256"], "close": True}),
+                  "journal_reference_stale", "use_current_reference")
 
     plan = response["report"]["next_plan"]
     second = _trial(plan, observation("second", requirement_id="position", observed_at=1003))
@@ -177,21 +191,28 @@ runpy.run_path(server, run_name="__main__")
     restored_journal = tmp_path / "restored.sqlite"
     history = [accepted["append_trial"], second]
     restore_args = {**session, "scope": scope, "trials": history}
-    assert call(restore_args, 1062, database=restored_journal)["isError"]
+    rejected_with(call(restore_args, 1062, database=restored_journal),
+                  "journal_transcript_not_replayed", "review_transcript")
     duplicate = {**restore_args, "trials": [history[0], *history]}
-    assert call(duplicate, 1004, database=restored_journal)["isError"]
+    rejected_with(call(duplicate, 1004, database=restored_journal),
+                  "journal_transcript_not_replayed", "review_transcript")
     wrong_plan = deepcopy(restore_args)
     wrong_plan["trials"][-1]["expected_plan_sha256"] = "0" * 64
-    assert call(wrong_plan, 1004, database=restored_journal)["isError"]
+    rejected_with(call(wrong_plan, 1004, database=restored_journal), "invalid_arguments", "check_tool_input_schema")
     restored = call(restore_args, 1004, database=restored_journal)["structuredContent"]
     assert restored["reference_sha256"] != limited["reference_sha256"]
     assert restored["report"] == limited["report"]
     assert call(restore_args, 1004, database=restored_journal)["structuredContent"] == restored
-    assert call(accepted, 1004, database=restored_journal)["isError"]
+    rejected_with(call(accepted, 1004, database=restored_journal),
+                  "journal_reference_stale", "use_current_reference")
     restored_last = {**session, "reference_sha256": restored["reference_sha256"], "append_trial": last}
+
+    rejected_with(call(restored_last, 1062, database=restored_journal),
+                  "journal_receipt_not_replayed", "review_receipt")
     replay = call(restored_last, 1006, database=restored_journal)["structuredContent"]
     assert replay["report"] == final["report"]
-    assert call(restore_args, 1006, database=restored_journal)["isError"]
+    rejected_with(call(restore_args, 1006, database=restored_journal),
+                  "journal_session_conflict", "use_current_reference")
     assert call({**session, "reference_sha256": replay["reference_sha256"], "close": True},
                 database=restored_journal)["structuredContent"] == {"status": "closed"}
 

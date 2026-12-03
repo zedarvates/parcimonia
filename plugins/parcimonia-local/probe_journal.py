@@ -8,7 +8,7 @@ import sqlite3
 from uuid import UUID, uuid4
 
 from _vendor.decision_json import canonical_digest
-from _vendor.mcp_runtime import Server, dumps, object_args
+from _vendor.mcp_runtime import Server, ToolInputError, dumps, object_args
 
 TOOL = "parcimonia_local_probe_journal"
 APPLICATION_ID = 0x50505242
@@ -77,7 +77,7 @@ class ProbeJournalServer(Server):
                     id TEXT PRIMARY KEY, checkpoint TEXT NOT NULL, reference TEXT NOT NULL
                 )""")
             elif (application, version) != (APPLICATION_ID, SCHEMA_VERSION):
-                raise OSError("file is not a compatible probe journal")
+                raise ToolInputError("journal_incompatible")
         except BaseException:
             db.close()
             raise
@@ -111,12 +111,14 @@ class ProbeJournalServer(Server):
                 encoded, reference = row
                 state = json.loads(encoded)
                 saved = {"scope": state["scope"], "trials": state["trials"]}
-                if self.reference(session_id, state) != reference or canonical_digest(saved) != canonical_digest(opening):
-                    raise ValueError("session already exists")
+                if self.reference(session_id, state) != reference:
+                    raise ToolInputError("journal_incompatible")
+                if canonical_digest(saved) != canonical_digest(opening):
+                    raise ToolInputError("journal_session_conflict")
             report = self.review(state, {})
             if row is None:
                 if report["applied_trials"] != len(trials):
-                    raise ValueError("the transcript did not replay completely")
+                    raise ToolInputError("journal_transcript_not_replayed")
                 if db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] >= MAX_SESSIONS:
                     raise ValueError("journal session limit")
                 db.execute("INSERT INTO sessions VALUES (?, ?, ?)",
@@ -129,20 +131,22 @@ class ProbeJournalServer(Server):
         if operation == {"close"} and args["close"] is True:
             if row is not None:
                 if row[1] != args["reference_sha256"]:
-                    raise ValueError("stale reference")
+                    raise ToolInputError("journal_reference_stale")
                 db.execute("DELETE FROM sessions WHERE id=?", (session_id,))
             return {"status": "closed"}
 
-        if row is None or "close" in operation or ("append_trial" in operation and len(operation) != 1):
+        if "close" in operation or ("append_trial" in operation and len(operation) != 1):
             raise ValueError("invalid journal operation")
+        if row is None:
+            raise ToolInputError("journal_session_missing")
         encoded, reference = row
         state = json.loads(encoded)
         if self.reference(session_id, state) != reference:
-            raise ValueError("incompatible journal state")
+            raise ToolInputError("journal_incompatible")
         command = canonical_digest(args)
         retry = command in state["accepted_appends"]
         if args["reference_sha256"] != reference and not retry:
-            raise ValueError("stale reference")
+            raise ToolInputError("journal_reference_stale")
         adding = "append_trial" in operation and not retry
         if adding:
             trial = args["append_trial"]
@@ -154,7 +158,7 @@ class ProbeJournalServer(Server):
         if adding:
             # A stale prefix must never hide an unreviewed submitted trial.
             if report["applied_trials"] != len(state["trials"]):
-                raise ValueError("trial was not applied")
+                raise ToolInputError("journal_receipt_not_replayed")
             state["accepted_appends"].append(command)
             reference = self.reference(session_id, state)
             db.execute("UPDATE sessions SET checkpoint=?, reference=? WHERE id=?",
