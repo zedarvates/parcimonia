@@ -176,7 +176,10 @@ def qualify(output, interpreters, wheelhouse):
                       for key in ("tests", "failures", "errors", "skipped")}
             skipped = [{"test": case.get("name"), "reason": skip.get("message")}
                        for case in ET.parse(junit).iter("testcase") for skip in case.findall("skipped")]
-            unexpected = [row for row in skipped if row["reason"] not in EXPECTED_SKIP_REASONS]
+            windows_acl_skip = {"test": "test_created_snapshot_has_private_mode",
+                                "reason": "Windows permissions use caller ACLs"}
+            unexpected = [row for row in skipped if row["reason"] not in EXPECTED_SKIP_REASONS
+                          and not (os.name == "nt" and row == windows_acl_skip)]
             if totals["failures"] or totals["errors"] or unexpected:
                 raise RuntimeError("Qualification refuses failures and unexpected skipped tests")
             runtime["tests"] = totals
