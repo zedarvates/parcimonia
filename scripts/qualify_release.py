@@ -43,6 +43,25 @@ def write_json(path, value):
         stream.write("\n")
 
 
+def package_plugin(plugin, artifacts):
+    inventory = json.loads((plugin / "FILES.json").read_text(encoding="utf-8"))["files"]
+    actual_files = {p.relative_to(plugin).as_posix(): p for p in plugin.rglob("*") if p.is_file()}
+    if set(actual_files) != set(inventory) | {"FILES.json"}:
+        raise RuntimeError("Plugin inventory differs from its actual files")
+    if any(sha(actual_files[name]) != digest for name, digest in inventory.items()):
+        raise RuntimeError("Plugin file hash mismatch")
+    plugin_version = json.loads((plugin / "plugin.json").read_text(encoding="utf-8"))["version"]
+    plugin_zip = artifacts / f"parcimonia-local-{plugin_version}.zip"
+    with zipfile.ZipFile(plugin_zip, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, path in sorted(actual_files.items()):
+            info = zipfile.ZipInfo("parcimonia-local/" + name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, path.read_bytes())
+    return plugin_version, plugin_zip
+
+
 def qualify(output, interpreters, wheelhouse):
     output.mkdir(parents=True, exist_ok=False)
     logs = output / "logs"
@@ -115,21 +134,7 @@ def qualify(output, interpreters, wheelhouse):
         report["reproducible_from_sdist"] = True
 
         plugin = extracted / "plugins/parcimonia-local"
-        inventory = json.loads((plugin / "FILES.json").read_text(encoding="utf-8"))["files"]
-        actual_files = {p.relative_to(plugin).as_posix(): p for p in plugin.rglob("*") if p.is_file()}
-        if set(actual_files) != set(inventory) | {"FILES.json"}:
-            raise RuntimeError("Plugin inventory differs from its actual files")
-        if any(sha(actual_files[name]) != digest for name, digest in inventory.items()):
-            raise RuntimeError("Plugin file hash mismatch")
-        plugin_version = json.loads((plugin / "plugin.json").read_text(encoding="utf-8"))["version"]
-        plugin_zip = artifacts / f"parcimonia-local-{plugin_version}.zip"
-        with zipfile.ZipFile(plugin_zip, "x", compression=zipfile.ZIP_DEFLATED) as archive:
-            for name, path in sorted(actual_files.items()):
-                info = zipfile.ZipInfo("parcimonia-local/" + name, date_time=(1980, 1, 1, 0, 0, 0))
-                info.create_system = 3
-                info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o100644 << 16
-                archive.writestr(info, path.read_bytes())
+        plugin_version, plugin_zip = package_plugin(plugin, artifacts)
         with zipfile.ZipFile(plugin_zip) as archive:
             archive.extractall(work / "plugin")
         plugin = work / "plugin/parcimonia-local"
@@ -176,7 +181,10 @@ def qualify(output, interpreters, wheelhouse):
                       for key in ("tests", "failures", "errors", "skipped")}
             skipped = [{"test": case.get("name"), "reason": skip.get("message")}
                        for case in ET.parse(junit).iter("testcase") for skip in case.findall("skipped")]
-            unexpected = [row for row in skipped if row["reason"] not in EXPECTED_SKIP_REASONS]
+            windows_acl_skip = {"test": "test_created_snapshot_has_private_mode",
+                                "reason": "Windows permissions use caller ACLs"}
+            unexpected = [row for row in skipped if row["reason"] not in EXPECTED_SKIP_REASONS
+                          and not (os.name == "nt" and row == windows_acl_skip)]
             if totals["failures"] or totals["errors"] or unexpected:
                 raise RuntimeError("Qualification refuses failures and unexpected skipped tests")
             runtime["tests"] = totals
@@ -198,6 +206,9 @@ def qualify(output, interpreters, wheelhouse):
             expected_tools = {"parcimonia_local_plan", "parcimonia_local_hardware",
                               "parcimonia_local_context", "parcimonia_local_observations",
                               "parcimonia_local_screenshot_progress", "parcimonia_local_reconnect",
+                              "parcimonia_local_probe_plan", "parcimonia_local_probe_result",
+                              "parcimonia_local_probe_continue", "parcimonia_local_probe_advise_two",
+                              "parcimonia_local_probe_follow_two",
                               "parcimonia_local_sequential_plans"}
             if ([r.get("id") for r in responses] != [1, 2, 3]
                     or {tool["name"] for tool in responses[1]["result"]["tools"]} != expected_tools

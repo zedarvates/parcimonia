@@ -1,4 +1,5 @@
 """Advisory plugin entry point; never executes a proposed route."""
+import argparse
 from pathlib import Path
 import sys
 
@@ -9,6 +10,10 @@ from _vendor.mcp_runtime import Server, ToolInputError, main, object_args
 from _vendor.context_selection import ContextSelector, DocumentHashMismatch
 from _vendor.scoring_decisions import decide as screenshot_decide
 from _vendor.observation_review import review_observations
+from _vendor.probe_planning import (
+    advise_two_observation_probes, continue_binary_probe_chain, follow_two_probe_advice,
+    plan_observation_probes, probe_planning_report, probe_replay_report, review_binary_probe_result,
+)
 from _vendor.reconnection_review import review_reconnection
 from _vendor.resources import DIMENSIONS
 from _vendor.sequential_plans import SCHEMA as SEQUENTIAL_SCHEMA, review_sequential_plans
@@ -38,6 +43,48 @@ def context(args):
 def observations(args):
     object_args(args, ("request",))
     return review_observations(args["request"])
+
+
+PROBE_ARGS = ("observation_request", "planning_model")
+PROBE_CAPS = ("max_estimated_latency_ms", "max_estimated_cost")
+PROBE_TOTAL_CAPS = ("max_total_estimated_cost", "max_total_estimated_latency_ms")
+PROBE_RESULT_ARGS = PROBE_ARGS + ("receipt", "expected_plan_sha256", "planned_at")
+
+
+def probe_plan(args):
+    object_args(args, PROBE_ARGS, (*PROBE_CAPS, "report_detail"))
+    inputs = dict(args)
+    detail = inputs.pop("report_detail", "full")
+    return probe_planning_report(plan_observation_probes(**inputs), detail)
+
+
+def probe_result(args):
+    object_args(args, PROBE_RESULT_ARGS, (*PROBE_CAPS, "report_detail"))
+    inputs = dict(args)
+    detail = inputs.pop("report_detail", "full")
+    return probe_replay_report(review_binary_probe_result(**inputs), detail)
+
+
+def probe_continue(args):
+    object_args(args, (*PROBE_ARGS, "trials"),
+                (*PROBE_CAPS, *PROBE_TOTAL_CAPS, "objective", "preferred_probe_id", "budget_revision", "report_detail"))
+    inputs = dict(args)
+    detail = inputs.pop("report_detail", "full")
+    return probe_replay_report(continue_binary_probe_chain(**inputs), detail)
+
+
+def probe_advise_two(args):
+    object_args(args, PROBE_ARGS + PROBE_TOTAL_CAPS, ("objective", "report_detail"))
+    inputs = dict(args)
+    detail = inputs.pop("report_detail", "full")
+    return probe_planning_report(advise_two_observation_probes(**inputs), detail)
+
+
+def probe_follow_two(args):
+    object_args(args, (*PROBE_ARGS, "selection", "trials"), ("report_detail",))
+    inputs = dict(args)
+    detail = inputs.pop("report_detail", "full")
+    return probe_replay_report(follow_two_probe_advice(**inputs), detail)
 
 
 def reconnect(args):
@@ -106,6 +153,33 @@ OBSERVATION_REQUEST = obj({
         "id": TEXT, "requirement_ids": {"type": "array", "minItems": 1,
             "maxItems": 64, "uniqueItems": True, "items": TEXT},
         "estimated_latency_ms": NULL_NUMBER})}})
+HYPOTHESIS_IDS = {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": True, "items": TEXT}
+OUTCOME_GROUP = obj({"id": TEXT, "hypothesis_ids": HYPOTHESIS_IDS})
+PLANNING_MODEL = obj({
+    "schema": {"const": "parcimonia.probe-planning-model/v1"},
+    "task_id": TEXT, "task_revision": TEXT, "revision": TEXT,
+    "observation_request_sha256": SHA, "cost_unit": TEXT,
+    "hypothesis_ids": {**HYPOTHESIS_IDS, "minItems": 2},
+    "probes": {"type": "array", "maxItems": 32, "items": obj({
+        "id": TEXT, "estimated_cost": NULL_NUMBER, "unmodelled_outcome_possible": {"type": "boolean"},
+        "outcomes": {"type": "array", "minItems": 1, "maxItems": 64, "items": OUTCOME_GROUP},
+    })},
+})
+PROBE_INPUT = {"observation_request": OBSERVATION_REQUEST, "planning_model": PLANNING_MODEL,
+               "max_estimated_latency_ms": NULL_NUMBER, "max_estimated_cost": NULL_NUMBER}
+PROBE_RECEIPT = obj({"schema": {"const": "parcimonia.binary-probe-receipt/v1"}, "plan_sha256": SHA,
+                     "probe_id": TEXT, "observation": OBSERVATION})
+PROBE_TRIAL = {"receipt": PROBE_RECEIPT, "expected_plan_sha256": SHA, "planned_at": NUMBER}
+PROBE_TOTAL_LIMITS = {key: {**NUMBER, "maximum": 10**18} for key in PROBE_TOTAL_CAPS}
+PROBE_BUDGET_REVISION = obj({**PROBE_TOTAL_LIMITS, "expected_reviewed_receipts_sha256": SHA}, PROBE_TOTAL_CAPS)
+PROBE_CONTEXT = {key: PROBE_INPUT[key] for key in PROBE_ARGS}
+PROBE_OBJECTIVE = {"enum": ["diagnose", "verify_requirements"]}
+PROBE_REPORT_DETAIL = {"enum": ["full", "compact", "next_step"]}
+PROBE_SELECTION = obj({
+    **PROBE_TOTAL_LIMITS, "expected_advice_sha256": SHA, "advised_at": NUMBER,
+    "first_probe_id": TEXT, "after_pass_probe_id": {**TEXT, "type": ["string", "null"]},
+    "objective": PROBE_OBJECTIVE,
+}, ("objective",))
 NULL_LABEL = {"type": ["string", "null"], "minLength": 1, "maxLength": 128}
 NULL_BOOL = {"type": ["boolean", "null"]}
 RECONNECT_ORIGIN = {"run_id": TEXT, "revision_sha256": SHA, "source_sha256": SHA}
@@ -116,19 +190,30 @@ RECONNECT_SERVER = obj({
 })
 
 
-def reconnection_request(phase, action_key, optional=()):
-    return obj({
-        "run_id": TEXT, "action_id": NULL_LABEL, "action_phase": {"enum": [phase]},
-        "client": obj({**RECONNECT_ORIGIN, "interrupted": NULL_BOOL, "rejoined": NULL_BOOL,
-                       action_key: RECONNECT_ACTION}),
+RECONNECT_REQUEST = {
+    **obj({
+        "run_id": TEXT, "action_id": NULL_LABEL,
+        "action_phase": {"enum": ["after_rejoin", "before_interruption"]},
+        "client": {
+            **obj({
+                **RECONNECT_ORIGIN, "interrupted": NULL_BOOL, "rejoined": NULL_BOOL,
+                "first_action": RECONNECT_ACTION, "reconciled_action": RECONNECT_ACTION,
+            }, ("first_action", "reconciled_action")),
+            "oneOf": [{"required": ["first_action"]}, {"required": ["reconciled_action"]}],
+        },
         "server": RECONNECT_SERVER,
-    }, optional)
-
-
-RECONNECT_REQUEST = {"oneOf": [
-    reconnection_request("after_rejoin", "first_action", ("action_phase",)),
-    reconnection_request("before_interruption", "reconciled_action"),
-]}
+    }, ("action_phase",)),
+    "oneOf": [
+        {"properties": {
+            "action_phase": {"enum": ["after_rejoin"]},
+            "client": {"required": ["first_action"]},
+        }},
+        {"required": ["action_phase"], "properties": {
+            "action_phase": {"enum": ["before_interruption"]},
+            "client": {"required": ["reconciled_action"]},
+        }},
+    ],
+}
 PLAN_QUANTITY = {"type": ["integer", "null"], "minimum": 0, "maximum": 10**12}
 PLAN_DURATION = {"anyOf": [
     obj({"amount": {"type": "integer", "minimum": 0, "maximum": 10**12},
@@ -197,6 +282,35 @@ TOOLS = [
      "description": "Comparer des observations fournies aux exigences exactes d'une tâche : dates, versions, empreintes et identité du vérificateur. Signaler manques, péremptions, contradictions et échecs récents ; proposer une observation suivante par couverture et latence déclarée. Rapports hôte non attestés, aucune action autorisée ou exécutée.",
      "inputSchema": obj({"request": OBSERVATION_REQUEST}),
      "annotations": {**ANNOTATIONS, "idempotentHint": False}},
+    {"name": "parcimonia_local_probe_plan", "title": "Choisir une vérification discriminante",
+     "description": "Comparer les sondes d'après les hypothèses, les coûts et les délais déclarés. Propose un choix ou expose les compromis. N'exécute aucune sonde.",
+     "inputSchema": obj({**PROBE_INPUT, "report_detail": PROBE_REPORT_DETAIL}, (*PROBE_CAPS, "report_detail")),
+     "annotations": {**ANNOTATIONS, "idempotentHint": False}},
+    {"name": "parcimonia_local_probe_result", "title": "Relire une preuve et réexaminer les hypothèses",
+     "description": "Rejouer le plan épinglé et lire un reçu binaire récent. Une preuve indisponible conserve les hypothèses. Le résultat reste consultatif.",
+     "inputSchema": obj({**PROBE_INPUT, **PROBE_TRIAL, "report_detail": PROBE_REPORT_DETAIL},
+                        (*PROBE_CAPS, "report_detail")),
+     "annotations": {**ANNOTATIONS, "idempotentHint": False}},
+    {"name": "parcimonia_local_probe_continue", "title": "Choisir la prochaine sonde après rejeu",
+     "description": "Rejouer les reçus liés aux plans depuis la requête d'origine. En cas de compromis, preferred_probe_id permet de choisir sur le front proposé. Avec verify_requirements, démarrer avec une liste vide. Ne lance aucune sonde.",
+     "inputSchema": obj({**PROBE_INPUT, **PROBE_TOTAL_LIMITS, "objective": PROBE_OBJECTIVE, "preferred_probe_id": TEXT,
+                         "budget_revision": PROBE_BUDGET_REVISION, "report_detail": PROBE_REPORT_DETAIL,
+                         "trials": {"type": "array", "maxItems": 32,
+                                    "items": obj({**PROBE_TRIAL, "preferred_probe_id": TEXT,
+                                                  "budget_revision": PROBE_BUDGET_REVISION},
+                                                 ("preferred_probe_id", "budget_revision"))}},
+                        (*PROBE_CAPS, *PROBE_TOTAL_CAPS, "objective", "preferred_probe_id", "budget_revision", "report_detail")),
+     "annotations": {**ANNOTATIONS, "idempotentHint": False}},
+    {"name": "parcimonia_local_probe_advise_two", "title": "Comparer une ou deux sondes sous budget",
+     "description": "Classer les choix de sondes binaires sous deux plafonds cumulés. L'objectif verify_requirements privilégie la couverture si les sondes réussissent. La deuxième sonde dépend du premier succès. Ne lance aucune sonde.",
+     "inputSchema": obj({**PROBE_CONTEXT, **PROBE_TOTAL_LIMITS, "objective": PROBE_OBJECTIVE,
+                         "report_detail": PROBE_REPORT_DETAIL}, ("objective", "report_detail")),
+     "annotations": {**ANNOTATIONS, "idempotentHint": False}},
+    {"name": "parcimonia_local_probe_follow_two", "title": "Épingler une sélection et relire ses reçus",
+     "description": "Rejouer au plus deux reçus distincts liés à une sélection explicite. Une liste vide prépare le premier plan. Les retransmissions identiques comptent une seule fois. Ne lance aucune sonde.",
+     "inputSchema": obj({**PROBE_CONTEXT, "selection": PROBE_SELECTION, "report_detail": PROBE_REPORT_DETAIL, "trials": {
+         "type": "array", "maxItems": 32, "items": obj(PROBE_TRIAL),
+     }}, ("report_detail",)), "annotations": {**ANNOTATIONS, "idempotentHint": False}},
     {"name": "parcimonia_local_reconnect", "title": "Vérifier une action liée à une reconnexion",
      "description": "Rapprocher l'effet client et les applications serveur pour le même essai et la même action. "
                     "Distinguer première action après retour et action réconciliée. Rapports fournis non attestés.",
@@ -208,10 +322,44 @@ TOOLS = [
 ]
 
 if __name__ == "__main__":
-    raise SystemExit(main(Server("parcimonia-local", TOOLS, {
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--probe-journal", type=Path, help="SQLite file in a private local profile directory")
+    args = parser.parse_args()
+    dispatch = {
         "parcimonia_local_plan": plan, "parcimonia_local_hardware": hardware,
         "parcimonia_local_context": context,
         "parcimonia_local_observations": observations,
+        "parcimonia_local_probe_plan": probe_plan,
+        "parcimonia_local_probe_result": probe_result,
+        "parcimonia_local_probe_continue": probe_continue,
+        "parcimonia_local_probe_advise_two": probe_advise_two,
+        "parcimonia_local_probe_follow_two": probe_follow_two,
         "parcimonia_local_screenshot_progress": screenshot_progress,
         "parcimonia_local_reconnect": reconnect,
-        "parcimonia_local_sequential_plans": sequential_plans}, version="0.4.5")))
+        "parcimonia_local_sequential_plans": sequential_plans}
+    version = "0.4.20"
+    if args.probe_journal is None:
+        server = Server("parcimonia-local", TOOLS, dispatch, version=version)
+    else:
+        from probe_journal import ProbeJournalServer, TOOL, verifier_binding
+
+        package = Path(__file__).resolve().parent
+        journal = args.probe_journal.resolve()
+        if args.probe_journal.is_symlink() or journal.is_relative_to(package) or not journal.parent.is_dir():
+            parser.error("Choose a journal outside the package, in an existing private local directory.")
+        tool = {
+            "name": TOOL,
+            "title": "Reprendre une boucle de sondes depuis le journal local",
+            "description": "Rejouer les reçus de la boucle dans le journal activé par l’hôte. Aucune sonde exécutée.",
+            "inputSchema": obj({"session_id": TEXT, "scope": {"type": "object"}, "reference_sha256": SHA,
+                                "append_trial": {"type": "object"}, "budget_revision": PROBE_BUDGET_REVISION,
+                                "trials": {"type": "array", "maxItems": 32, "items": {"type": "object"}},
+                                "preferred_probe_id": TEXT, "close": {"type": "boolean"},
+                                "export": {"type": "boolean"}, "expected_transcript_sha256": SHA},
+                               ("scope", "reference_sha256", "append_trial", "budget_revision",
+                                "trials", "preferred_probe_id", "close", "export", "expected_transcript_sha256")),
+            "annotations": {**ANNOTATIONS, "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False},
+        }
+        server = ProbeJournalServer(journal, [*TOOLS, tool], dispatch, probe_continue,
+                                    verifier_binding(package), version=version)
+    raise SystemExit(main(server))

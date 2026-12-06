@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.4 — Unreleased
+
+- Replay observation receipts against pinned plans and recheck all preceding
+  evidence before proposing the next probe. Stop on failure or stale evidence.
+- Plan a two-probe diagnostic under explicit limits, or prioritize coverage of
+  missing requirements and continue with confirmation probes. Offer explicit
+  choice on the admissible frontier and bind estimated per-probe and cumulative
+  budgets to each plan.
+- Expose the probe workflows offline in the Parcimonia CLI and in the
+  Parcimonia Local 0.4.12 candidate. The workflows advise and verify supplied
+  reports without running probes or models.
+
 ## 0.5.3 — 2026-11-29
 
 - Compare declared observation probes through complete hypothesis partitions,

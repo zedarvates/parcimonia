@@ -1,7 +1,7 @@
 # Confidentialité
 
 Le plugin ne transmet aucune donnée à un réseau et n'appelle aucun modèle.
-Les textes et rapports sont traités dans le processus, sans journal ni stockage.
+Par défaut, les textes et rapports sont traités dans le processus, sans journal ni stockage.
 Le parcours de sources Botte est désactivé sans BOTTE_LOCAL_PROJECTS fourni par
 l'hôte. Il lit seulement les fichiers explicitement désignés sous ces racines
 fiables, refuse liens et emplacements exclus, et ne conserve aucun texte source
@@ -27,3 +27,15 @@ Le client Codex et son fournisseur de modèle reçoivent les arguments et résul
 des appels selon leur propre politique. Le traitement local du plugin ne signifie
 pas que toute la conversation Codex reste hors ligne. Ne fournir que les données
 autorisées pour la conversation concernée.
+
+Avec l’option `--probe-journal`, SQLite conserve la requête de sondage, le
+modèle déclaré, les reçus et leurs empreintes dans le fichier choisi par
+l’hôte. Choisir un répertoire privé par profil et appliquer les permissions
+de ce profil au fichier et à ses fichiers adjacents. Une référence ou un UUID
+ne remplace pas ces permissions. Les données persistent après l’arrêt du
+serveur. Fermer explicitement les boucles terminées pour libérer leur place.
+Tenir compte des sauvegardes et copies du journal lors de leur retrait.
+
+Un export explicite du journal renvoie la requête et les reçus au client.
+Conserver ce transcript sous les mêmes permissions que le journal. Il ne
+contient pas les clés internes de rejeu des ajouts.
